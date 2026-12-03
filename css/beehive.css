@@ -55,3 +55,10 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 
 /* Decorative vault light sits over the existing background, below all movable objects. */
 #kae-chamber::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:url('../assets/room/ambient/amber-vault-glow.svg') center/100% 100% no-repeat}
+
+/* Keep discard and submit together below the completion notes. */
+.task-completion-actions{display:flex;flex-basis:100%;flex-wrap:wrap;gap:4px}
+.task-completion-actions button.task-completion-cancel{background:#f7dcd8;color:#752c2e;border-color:#cd8b87}
+.task-completion-actions button.task-completion-cancel:hover{background:#f1c7c1}
+:root[data-theme="dark"] .task-completion-actions button.task-completion-cancel{background:#562e37;color:#ffdedb;border-color:#93545e}
+:root[data-theme="dark"] .task-completion-actions button.task-completion-cancel:hover{background:#693944}

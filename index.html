@@ -976,7 +976,26 @@ const {loadChat,kaeInitiate,isBusy:isChatBusy}=createKaeChatUI({db,el,notice,
  apiKey:'sb_publishable_ER9TbRzYW05miP8TkHcdaQ_zjr6NuGk'
 });
 el('care').onclick=async()=>{const r=await db.rpc('mochi_care',{p_cost:5});el('carefeedback').textContent=r.error?.message||'Tribute accepted. His Lordship approves, provisionally. Five coins spent; comfort restored.';if(!r.error)await load()};
-async function showCompletionForm(row,t){if(row.querySelector('form'))return;const form=document.createElement('form');form.className='task-editor';const label=document.createElement('label');label.textContent='Completion notes (optional)';const notes=document.createElement('textarea');notes.placeholder='What did you find or decide?';notes.value=t.completion_notes||'';label.append(notes);const save=document.createElement('button');save.type='submit';save.textContent=t.status==='completed'?'Save notes':'Complete task';const close=document.createElement('button');close.type='button';close.textContent='Close';close.onclick=()=>form.remove();form.append(label,save,close);form.onsubmit=async e=>{e.preventDefault();save.disabled=true;const r=await db.rpc('complete_task_with_notes',{p_task_id:t.id,p_notes:notes.value});notice(r.error?.message||(t.status==='completed'?'Notes saved':'Task completed'));if(r.error){save.disabled=false;return}await load()};row.append(form)}
+function showCompletionForm(row,t){
+  if(row.querySelector('form'))return;
+  const form=document.createElement('form');form.className='task-editor';
+  const label=document.createElement('label');label.textContent='Completion notes (optional)';
+  const notes=document.createElement('textarea');notes.placeholder='What did you find or decide?';notes.value=t.completion_notes||'';label.append(notes);
+  const actions=document.createElement('div');actions.className='task-completion-actions';
+  const cancel=document.createElement('button');cancel.type='button';cancel.className='task-completion-cancel';cancel.textContent='Cancel';
+  cancel.setAttribute('aria-label','Cancel completion form');cancel.onclick=()=>form.remove();
+  const save=document.createElement('button');save.type='submit';save.textContent=t.status==='completed'?'Save notes':'Complete task';
+  actions.append(cancel,save);
+  form.append(label,actions);
+  form.onsubmit=async e=>{
+    e.preventDefault();save.disabled=true;
+    const r=await db.rpc('complete_task_with_notes',{p_task_id:t.id,p_notes:notes.value});
+    notice(r.error?.message||(t.status==='completed'?'Notes saved':'Task completed'));
+    if(r.error){save.disabled=false;return}
+    await load();
+  };
+  row.append(form);
+}
 const repeatSelectOptions=()=>'<option value="">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="interval">Every X days/weeks</option>';
 function recurrenceControls(select,interval,unit,initialRule){
  const m=/^every:([1-9][0-9]{0,2}):(days|weeks)$/.exec(initialRule||'');
