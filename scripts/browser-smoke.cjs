@@ -22,7 +22,7 @@ window.catalogRows=[
 {id:'unassigned',title:'Undecided chore',property:null,category:'cleaning',active:true,locations:[]}
 ];
 const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
-window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
+window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
  const q=new Proxy({}, {get(_,key){
@@ -658,6 +658,39 @@ await page.waitForFunction(()=>document.querySelector('#game:not(.hidden)')!==nu
 assert.ok((await page.evaluate(()=>window.taskSelectCalls))>tasksBeforeAuth,'Sign-in fetches a fresh authenticated task snapshot');
 
 assert.deepEqual(errors,[]);
+// Cancel only dismisses this form; Complete persists the entered note.
+const taskToComplete=page.locator('#tasks .task').filter({hasText:'Open task'});
+await taskToComplete.getByRole('button',{name:'Done',exact:true}).click();
+const completionForm=taskToComplete.locator('form');
+const cancelCompletion=completionForm.getByRole('button',{name:'Cancel completion form'});
+const completeTask=completionForm.getByRole('button',{name:'Complete task'});
+assert.deepEqual(await completionForm.getByRole('button').allTextContents(),['Cancel','Complete task']);
+await completionForm.getByRole('textbox').fill('Do not save this draft');
+for(const theme of ['light','dark']){
+ await page.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
+ const left=await cancelCompletion.boundingBox(),right=await completeTask.boundingBox();
+ assert.ok(left.x+left.width<=right.x && Math.abs(left.y-right.y)<2,'Completion actions are left/right on one row');
+ const cancelColor=await cancelCompletion.evaluate(button=>getComputedStyle(button).backgroundColor);
+ const completeColor=await completeTask.evaluate(button=>getComputedStyle(button).backgroundColor);
+ assert.notEqual(cancelColor,completeColor,'Cancel uses a distinct tint in '+theme);
+}
+const completionCount=()=>page.evaluate(()=>window.rpcCalls.filter(x=>x==='complete_task_with_notes').length);
+const beforeCompletion=await completionCount();
+await cancelCompletion.click();
+await completionForm.waitFor({state:'detached'});
+assert.equal(await completionCount(),beforeCompletion,'Cancel never submits');
+assert.equal(await page.evaluate(()=>window.taskRows.find(t=>t.id==='open').status),'open');
+await taskToComplete.getByRole('button',{name:'Done',exact:true}).click();
+assert.equal(await completionForm.getByRole('textbox').inputValue(),'','Cancel discarded only the unsaved draft');
+await completionForm.getByRole('textbox').fill('Save this completion note');
+await completeTask.click();
+await page.waitForFunction(()=>window.taskRows.find(t=>t.id==='open').completion_notes==='Save this completion note');
+assert.equal(await completionCount(),beforeCompletion+1);
+await page.locator('[data-filter="completed"]').click();
+const finished=page.locator('#tasks .task').filter({hasText:'Open task'});
+await finished.getByText('Completion notes: Save this completion note',{exact:true}).waitFor();
+await finished.getByRole('button',{name:'Edit notes'}).click();
+assert.deepEqual(await finished.locator('form').getByRole('button').allTextContents(),['Cancel','Save notes']);
 console.log('PASS mocked browser viewport '+viewport.width+'x'+viewport.height+': disable/enable, active panel, refresh error, timer cancellation race, completed ordering/undo/recompletion, Kae reply copy and multiline composer, no JS errors');await ctx.close();
 }
 await browser.close();server.close();
