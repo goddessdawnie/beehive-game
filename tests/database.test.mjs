@@ -279,3 +279,25 @@ test('Bee scheduled bells: once, weekly, monthly, replay, owner isolation and ca
  assert.equal(cancelled.result.next_due_at,null);
  await assert.rejects(command('schedule.create',{title:'Bad',kind:'weekly',local_time:'08:00:00',weekdays:[8]}));
 });
+
+test('Wordle keeps one date and answer per owner; an older upload cannot overwrite',async()=>{
+ try {
+  await db.exec('set role authenticated');
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+  const save=async(date,answer)=>(await q('select public.save_wordle_latest_answer($1,$2) saved',[date,answer]))[0].saved;
+  assert.equal(await save('2020-01-01','STARE'),true);
+  assert.equal(await save('2020-01-02','QUIET'),true);
+  assert.equal(await save('2020-01-01','STARE'),false);
+  assert.equal(await save('2020-01-02','ALERT'),true);
+  assert.deepEqual(await q('select puzzle_date::text,answer from public.wordle_latest_answer'),[{puzzle_date:'2020-01-02',answer:'ALERT'}]);
+  await assert.rejects(save('2999-01-01','STARE'),/Invalid Wordle/);
+  await assert.rejects(save('2020-01-02','bogus'),/Invalid Wordle/);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+  assert.deepEqual(await q('select answer from public.wordle_latest_answer'),[]);
+  assert.equal(await save('2020-01-02','TRIBE'),true);
+  assert.deepEqual(await q('select answer from public.wordle_latest_answer'),[{answer:'TRIBE'}]);
+  await db.exec('reset role; set role anon');
+  await assert.rejects(q('select answer from public.wordle_latest_answer'),/permission denied/);
+  await assert.rejects(save('2020-01-02','TRIBE'),/permission denied/);
+ } finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
+});

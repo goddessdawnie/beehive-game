@@ -22,7 +22,11 @@ window.catalogRows=[
 {id:'unassigned',title:'Undecided chore',property:null,category:'cleaning',active:true,locations:[]}
 ];
 const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
-window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
+window.wordleSaved=[];
+window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
+  window.wordleUpload={name,type:body.type,size:body.size};
+  return {data:{answer:'QUIET',guesses:6,commentary:'A last-guess win!'},error:null};
+ }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
  const q=new Proxy({}, {get(_,key){
@@ -90,6 +94,18 @@ assert.equal(await page.evaluate(()=>window.threeRows[0].status),'suggested','Re
 await page.locator('#back-to-games').click();
 assert.match(await page.locator('#play-claim-budget').textContent(),/0\/5 claims used today/);
 await page.locator('#open-wordle').click();
+await page.locator('#wordle-screenshot').setInputFiles({
+ name:'finished.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10])
+});
+await page.getByText('A last-guess win!').waitFor();
+assert.equal(await page.locator('#wordle-detected-answer').textContent(),'QUIET · 6/6');
+assert.deepEqual(await page.evaluate(()=>window.wordleUpload),{name:'wordle-screenshot',type:'image/png',size:8});
+assert.equal(await page.evaluate(()=>window.wordleSaved.length),0,'Nothing is saved until confirmation');
+const date=await page.locator('#wordle-save-date').inputValue();
+assert.equal(date,await page.evaluate(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())));
+await page.getByRole('button',{name:'Save answer'}).click();
+await page.getByText('Saved QUIET for '+date+'.').waitFor();
+assert.deepEqual(await page.evaluate(()=>window.wordleSaved),[{p_date:date,p_answer:'QUIET'}]);
 for(let i=1;i<=4;i++){
  await page.locator('#wordle-claim').click();
  await page.waitForFunction(target=>window.playClaimCount===target,i);
