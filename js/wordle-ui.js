@@ -1,5 +1,9 @@
+import {prepareWordleImage} from './wordle-grid.js';
+
 export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
   const fileInput = el('wordle-screenshot');
+  const answerInput = el('wordle-answer-entry');
+  const detected = el('wordle-detected-answer');
   const dateInput = el('wordle-save-date');
   const preview = el('wordle-preview');
   const status = el('wordle-upload-status');
@@ -11,6 +15,8 @@ export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
     busy = value;
     fileInput.disabled = value;
     save.disabled = value || !result;
+    answerInput.disabled = value;
+    dateInput.disabled = value;
   };
 
   fileInput.addEventListener('change', async () => {
@@ -29,7 +35,7 @@ export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
     setBusy(true);
     status.textContent = 'Reading the screenshot…';
     try {
-      const {data, error} = await db.functions.invoke('wordle-screenshot', {body:file});
+      const {data, error} = await db.functions.invoke('wordle-screenshot', await prepareWordleImage(file));
       if (error) {
         const details = await error.context?.json?.().catch(() => null);
         throw new Error(details?.error || 'Could not read this screenshot. Nothing was saved.');
@@ -40,11 +46,18 @@ export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
       result = data;
       dateInput.max = easternDate();
       dateInput.value = puzzleDate;
-      el('wordle-detected-answer').textContent = data.answer + ' · ' + data.guesses + '/6';
+      detected.textContent = data.answer + ' · ' + data.guesses + '/6';
+      answerInput.value = data.answer;
       commentary.textContent = data.commentary || '';
       preview.classList.remove('hidden');
       status.textContent = 'Check the answer and date before saving.';
     } catch (error) {
+      result = {};
+      dateInput.max = easternDate();
+      dateInput.value = puzzleDate;
+      answerInput.value = '';
+      detected.textContent = 'Enter the solved word if you want to save it manually.';
+      preview.classList.remove('hidden');
       status.textContent = error.message;
     } finally {
       setBusy(false);
@@ -58,11 +71,17 @@ export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
       return;
     }
     const date = dateInput.value;
+    const answer = answerInput.value.trim().toUpperCase();
+    if (!/^[A-Z]{5}$/.test(answer)) {
+      status.textContent = 'Enter the five-letter answer.';
+      answerInput.focus();
+      return;
+    }
     setBusy(true);
     try {
-      const {data, error} = await db.rpc('save_wordle_latest_answer', {p_date:date,p_answer:result.answer});
+      const {data, error} = await db.rpc('save_wordle_latest_answer', {p_date:date,p_answer:answer});
       if (error) throw new Error('Could not confirm the save. You can retry.');
-      status.textContent = data ? 'Saved ' + result.answer + ' for ' + date + '.' : 'A newer answer is already saved. It wasn’t changed.';
+      status.textContent = data ? 'Saved ' + answer + ' for ' + date + '.' : 'A newer answer is already saved. It wasn’t changed.';
       result = null;
       preview.classList.add('hidden');
       if (data) void loadWordle();
