@@ -28,3 +28,24 @@ export function readBoard(result) {
     commentary: typeof result.commentary === 'string' ? result.commentary.trim().slice(0, 600) : '',
   };
 }
+
+// The browser supplied colors from five regular tile columns in the image.
+// A misread earlier guess must not defeat a readable all-green final row.
+export function readCroppedBoard(result, colors) {
+  if (!Array.isArray(colors) || colors.length < 1 || colors.length > 6 ||
+      !colors.every(row => /^[BGY]{5}$/.test(row)) || colors.at(-1) !== 'GGGGG') return null;
+  const words = Array.isArray(result?.words) ? result.words.map(normalizeWord) : [];
+  const final = normalizeWord(result?.last_word);
+  const derived = words.length === colors.length && words.every(Boolean) ?
+    readBoard({rows:colors.map((row,i)=>({word:words[i],colors:row})),commentary:result.commentary}) : null;
+  if (derived && (!final || derived.answer === final)) return derived;
+  if (!final) return null;
+  return { answer:final, guesses:colors.length,
+    commentary:'I could read the winning row, but not the earlier guesses well enough to comment on them.' };
+}
+
+function normalizeWord(value) {
+  if (typeof value !== 'string') return '';
+  const word = value.trim().toUpperCase();
+  return /^[A-Z]{5}$/.test(word) ? word : '';
+}
