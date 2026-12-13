@@ -110,7 +110,30 @@ final class BeeApi {
             if (pet.length() > 0 && !pet.getJSONObject(0).isNull("comfort_value"))
                 snapshot.put("comfort", pet.getJSONObject(0).getInt("comfort_value"));
         } catch (SignedOut e) { throw e; } catch (Exception ignored) { /* Comfort is optional. */ }
+        // A catalog read failure must not hide Today/Anytime or overwrite the last good catalog.
+        JSONObject previous = state.read("snapshot");
+        if (previous != null && previous.has("possibilities"))
+            snapshot.put("possibilities", previous.optJSONArray("possibilities"));
         state.save("snapshot", snapshot);
+    }
+    void refreshPossibilities() throws Exception {
+        JSONArray list = new JSONArray();
+        final int size = 200;
+        for (int offset = 0; offset < 2000; offset += size) {
+            JSONArray page = (JSONArray) authed("/rest/v1/activity_catalog?select=id,title&active=eq.true"
+                + "&order=title.asc,id.asc&limit=" + size + "&offset=" + offset, null);
+            for (int i = 0; i < page.length(); i++) list.put(page.getJSONObject(i));
+            if (page.length() < size) break;
+            if (offset + size >= 2000) throw new java.io.IOException("Possibility list is unusually large");
+        }
+        JSONObject snapshot = state.read("snapshot");
+        state.save("snapshot", (snapshot == null ? new JSONObject() : snapshot).put("possibilities", list));
+    }
+    void completePossibility(String activity, String request) throws Exception {
+        Object result = authed("/rest/v1/rpc/beehive_widget_complete_possibility",
+            new JSONObject().put("p_activity_id", activity).put("p_request_id", request));
+        if (!(result instanceof String) || !java.util.UUID.fromString((String) result).toString().equals(result))
+            throw new java.io.IOException("Unexpected completion response");
     }
     String complete(String id) throws Exception {
         return (String) authed("/rest/v1/rpc/beehive_widget_complete", new JSONObject().put("p_task_id", id));

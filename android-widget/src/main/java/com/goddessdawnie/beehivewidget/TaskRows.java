@@ -16,7 +16,7 @@ public final class TaskRows extends RemoteViewsService {
         final int widget = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1);
         return new RemoteViewsFactory() {
             final List<TaskSelection.Row> rows = new ArrayList<>();
-            boolean anytime;
+            WidgetDisplay.Tab tab;
             Instant now;
             @Override public void onCreate() {}
             @Override public void onDataSetChanged() {
@@ -24,20 +24,27 @@ public final class TaskRows extends RemoteViewsService {
                     rows.clear();
                     now = Instant.now();
                     LocalStore store = new LocalStore(TaskRows.this);
-                    anytime = store.anytime(widget);
+                    tab = store.tab(widget);
+                    boolean possibilities = tab == WidgetDisplay.Tab.POSSIBILITIES;
                     JSONObject snapshot = store.read("snapshot");
-                    JSONArray list = snapshot == null ? null : snapshot.optJSONArray("tasks");
+                    JSONArray list = snapshot == null ? null : snapshot.optJSONArray(possibilities ? "possibilities" : "tasks");
                     if (list == null) return;
                     for (int i = 0; i < list.length(); i++) {
                         JSONObject t = list.optJSONObject(i);
                         if (t == null) continue;
                         try {
+                            if (possibilities) {
+                                String id = t.getString("id");
+                                if (!store.possibilityLogged(id))
+                                    rows.add(new TaskSelection.Row(id, t.getString("title"), "", "", Instant.EPOCH.toString()));
+                                continue;
+                            }
                             TaskSelection.Row row = new TaskSelection.Row(t.getString("id"), t.getString("title"),
                                 field(t, "due_at"), field(t, "planned_on"), t.getString("created_at"));
-                            if (row.belongs(anytime, now, ZoneId.systemDefault())) rows.add(row);
+                            if (row.belongs(tab == WidgetDisplay.Tab.ANYTIME, now, ZoneId.systemDefault())) rows.add(row);
                         } catch (Exception ignored) { /* A malformed row must not hide the rest. */ }
                     }
-                    rows.sort(TaskSelection.ORDER);
+                    if (!possibilities) rows.sort(TaskSelection.ORDER);
                 }
             }
             @Override public int getCount() { synchronized (rows) { return rows.size(); } }
@@ -46,14 +53,26 @@ public final class TaskRows extends RemoteViewsService {
                     if (position < 0 || position >= rows.size()) return null;
                     TaskSelection.Row t = rows.get(position);
                     boolean late = t.overdue(now);
-                    int color = anytime ? 0xffa7d8ff : late ? 0xffffaaaa : 0xffb9e8ac;
+                    int color = tab == WidgetDisplay.Tab.POSSIBILITIES ? 0xffe3c6ff :
+                        tab == WidgetDisplay.Tab.ANYTIME ? 0xffa7d8ff : late ? 0xffffaaaa : 0xffb9e8ac;
                     RemoteViews row = new RemoteViews(getPackageName(), R.layout.row);
                     row.setTextViewText(R.id.name, (late ? "! " : "") + t.title);
                     row.setTextColor(R.id.name, color);
                     row.setTextColor(R.id.check, color);
                     row.setContentDescription(R.id.check, "Complete " + t.title);
                     row.setContentDescription(R.id.name, (late ? "Overdue: " : "") + t.title + ". Open Beehive");
-                    row.setOnClickFillInIntent(R.id.check, new Intent().putExtra("complete_id", t.id));
+                    if (tab == WidgetDisplay.Tab.POSSIBILITIES) {
+                        try {
+                            String request = new LocalStore(TaskRows.this).possibilityRequest(t.id);
+                            row.setOnClickFillInIntent(R.id.check, new Intent().putExtra("possibility_id", t.id)
+                                .putExtra("request_id", request));
+                        } catch (Exception e) {
+                            row.setContentDescription(R.id.check, "Refresh required to log " + t.title);
+                            row.setTextViewText(R.id.check, "!");
+                        }
+                    } else {
+                        row.setOnClickFillInIntent(R.id.check, new Intent().putExtra("complete_id", t.id));
+                    }
                     row.setOnClickFillInIntent(R.id.name, new Intent().putExtra("open_beehive", true));
                     return row;
                 }

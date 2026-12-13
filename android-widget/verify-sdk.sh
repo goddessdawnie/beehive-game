@@ -18,6 +18,6 @@ javac --release 17 -cp "$jar_path" -d "$out/classes" "${sources[@]}"
 jar cf "$out/classes.jar" -C "$out/classes" .
 "$tools/d8" --release --min-api 26 --lib "$jar_path" --output "$out/dex" "$out/classes.jar"
 test -s "$out/dex/classes.dex"
-javac -d "$out/test" src/main/java/com/goddessdawnie/beehivewidget/TaskSelection.java tests/SelectionCheck.java
+javac -d "$out/test" src/main/java/com/goddessdawnie/beehivewidget/{TaskSelection,WidgetDisplay}.java tests/SelectionCheck.java
 java -cp "$out/test" com.goddessdawnie.beehivewidget.SelectionCheck
 echo "Android resources linked, app classes compiled, and DEX generated."

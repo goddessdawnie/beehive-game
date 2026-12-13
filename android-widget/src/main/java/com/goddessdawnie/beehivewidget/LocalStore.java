@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import java.util.UUID;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -55,10 +56,63 @@ final class LocalStore {
                 Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8));
         } catch (Exception e) { return null; }
     }
-    void clear() { prefs.edit().remove("session").remove("snapshot").remove("status").commit(); }
+
+    private static final Object TAPS = new Object();
+    void clear() {
+        synchronized (TAPS) {
+            prefs.edit().remove("session").remove("snapshot").remove("status").remove("possibility_taps").commit();
+        }
+    }
+    private JSONObject taps() {
+        JSONObject saved = read("possibility_taps");
+        return saved == null ? new JSONObject() : saved;
+    }
+    boolean possibilityLogged(String activity) {
+        synchronized (TAPS) {
+            JSONObject tap = taps().optJSONObject(activity);
+            return tap != null && tap.optBoolean("logged");
+        }
+    }
+    // Record before the network call, so failure, double taps, and process death reuse the same UUID.
+    String possibilityRequest(String activity) throws Exception {
+        synchronized (TAPS) {
+            JSONObject all = taps();
+            JSONObject previous = all.optJSONObject(activity);
+            if (previous != null) return previous.optString("request");
+            String request = UUID.randomUUID().toString();
+            save("possibility_taps", all.put(activity, new JSONObject().put("request", request)));
+            return request;
+        }
+    }
+    void markPossibilityLogged(String activity, String request) throws Exception {
+        synchronized (TAPS) {
+            JSONObject all = taps();
+            JSONObject entry = all.optJSONObject(activity);
+            if (entry != null && request.equals(entry.optString("request")))
+                save("possibility_taps", all.put(activity, entry.put("logged", true)));
+        }
+    }
+    // Re-entering the tab is an intentional fresh pass; unresolved operations retain their UUID.
+    void reopenPossibilities() throws Exception {
+        synchronized (TAPS) {
+            JSONObject all = taps();
+            for (var keys = all.keys(); keys.hasNext();) {
+                JSONObject entry = all.optJSONObject(keys.next());
+                if (entry != null && entry.optBoolean("logged")) keys.remove();
+            }
+            save("possibility_taps", all);
+        }
+    }
     void status(String status) { prefs.edit().putString("status", status).apply(); }
     String status() { return prefs.getString("status", ""); }
-    boolean anytime(int widget) { return prefs.getBoolean("anytime_" + widget, false); }
-    void switchTab(int widget) { prefs.edit().putBoolean("anytime_" + widget, !anytime(widget)).apply(); }
-    void forget(int widget) { prefs.edit().remove("anytime_" + widget).apply(); }
+    WidgetDisplay.Tab tab(int widget) {
+        return WidgetDisplay.Tab.parse(prefs.getString("tab_" + widget, null),
+            prefs.getBoolean("anytime_" + widget, false));
+    }
+    WidgetDisplay.Tab switchTab(int widget) {
+        WidgetDisplay.Tab next = tab(widget).next();
+        prefs.edit().putString("tab_" + widget, next.name()).remove("anytime_" + widget).apply();
+        return next;
+    }
+    void forget(int widget) { prefs.edit().remove("tab_" + widget).remove("anytime_" + widget).apply(); }
 }

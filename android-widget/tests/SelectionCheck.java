@@ -19,6 +19,21 @@ public final class SelectionCheck {
         require(!anytime.belongs(false, now, eastern) && anytime.belongs(true, now, eastern));
         require(TaskSelection.ORDER.compare(previous, same) < 0);
         require(TaskSelection.ORDER.compare(same, planned) < 0);
+        var tab = WidgetDisplay.Tab.TODAY;
+        require(tab.next() == WidgetDisplay.Tab.ANYTIME && tab.next().next() == WidgetDisplay.Tab.POSSIBILITIES
+            && tab.next().next().next() == tab);
+        require(WidgetDisplay.Tab.parse(null, true) == WidgetDisplay.Tab.ANYTIME);
+        require(WidgetDisplay.Tab.parse(null, false) == tab);
+        require(WidgetDisplay.Tab.parse("bogus", true) == tab);
+        require(WidgetDisplay.Comfort.at(-1) == WidgetDisplay.Comfort.UNKNOWN);
+        require(WidgetDisplay.Comfort.at(96) == WidgetDisplay.Comfort.WARM);
+        require(WidgetDisplay.Comfort.at(95) == WidgetDisplay.Comfort.YELLOW);
+        require(WidgetDisplay.Comfort.at(51) == WidgetDisplay.Comfort.YELLOW);
+        require(WidgetDisplay.Comfort.at(50) == WidgetDisplay.Comfort.RED);
+        require(WidgetDisplay.Comfort.at(26) == WidgetDisplay.Comfort.RED);
+        require(WidgetDisplay.Comfort.at(25) == WidgetDisplay.Comfort.CRITICAL);
+        require(WidgetDisplay.Comfort.at(0) == WidgetDisplay.Comfort.CRITICAL);
+        System.out.println("Passed tab cycle, legacy tab migration and all comfort thresholds");
         System.out.println("Passed Today, Anytime, overdue, ordering and spring DST boundary");
     }
     static void require(boolean condition) {
