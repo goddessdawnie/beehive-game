@@ -7,12 +7,12 @@ const rows = [
   {word:'CLEAR', colors:'GBYYY'},
   {word:'CRANE', colors:'GGGGG'},
 ];
-test('a full board compares the actual guesses and ignores model commentary', () => {
+test('a full board compares the actual guesses as a fallback when prose is unusable', () => {
   const result = readBoard({rows, commentary:'Made up 42% skill', image:'ignored'});
   assert.deepEqual(Object.keys(result).sort(), ['answer','commentary','guesses']);
   assert.equal(result.answer,'CRANE');
   assert.equal(result.guesses,3);
-  assert.match(result.commentary,/STOIC found C/);
+  assert.match(result.commentary,/Yesterday handed you STOIC\. It found C/);
   assert.match(result.commentary,/CLEAR was the key follow-up: it locked C in slot 1/);
   assert.match(result.commentary,/CRANE .*3\/6/);
   assert.equal(result.commentary.split('\n\n').length,3);
@@ -83,4 +83,17 @@ test('whole portrait screenshot crops to the grid and recognizes colors without 
   assert.equal(findWordleGrid(screenshot(colors.slice(0,-1))),null);
   const highContrast={B:[120,124,126],G:[249,128,42],Y:[133,192,249]};
   assert.deepEqual(findWordleGrid(screenshot(colors,{palette:highContrast})).colors,colors);
+});
+
+test('verified postgames show Kae’s prose in either screenshot path without changing the answer', () => {
+  const commentary = "Yesterday dealt you STOIC. CLEAR pinned C and found E, A and R. Obnoxiously efficient.";
+  const expected = {answer:'CRANE',guesses:3,commentary};
+  assert.deepEqual(readBoard({rows,commentary}),expected);
+  assert.deepEqual(readCroppedBoard({words:rows.map(r=>r.word),last_word:'CRANE',commentary},rows.map(r=>r.colors)),expected);
+  assert.equal(readBoard({rows:rows.slice(0,-1),commentary}),null);
+  for (const invalid of ['x'.repeat(851),'<script>CLEAR is not actually a script tag</script>','A generic note with no reference to any guess.']) {
+    assert.equal(readBoard({rows,commentary:invalid}).commentary,readBoard({rows}).commentary);
+  }
+  const partial=readCroppedBoard({words:['STOIC','CLEAR','CRANE'],last_word:'SLATE',commentary},rows.map(r=>r.colors));
+  assert.notEqual(partial.commentary,commentary);
 });
