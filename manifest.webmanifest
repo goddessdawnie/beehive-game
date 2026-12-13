@@ -10,16 +10,22 @@
   "theme_color": "#fff8eb",
   "icons": [
     {
-      "src": "./icons/beehive-192.png",
+      "src": "./icons/beehive-kae-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./icons/beehive-512.png",
+      "src": "./icons/beehive-kae-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "./icons/beehive-kae-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
