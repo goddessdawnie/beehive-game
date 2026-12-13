@@ -20,8 +20,54 @@ jobs:
           test -c /dev/kvm
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name BeeLauncherSmoke --package 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-home"
+          mkdir -p "$ANDROID_HOME" "$ANDROID_AVD_HOME/BeeLauncherSmoke.avd" "$ANDROID_USER_HOME"
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+            echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+          } >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          cd "$ANDROID_HOME"
+          base=https://dl.google.com/android/repository
+          fetch() { curl -fLsS --retry 2 --max-time 240 "$base/$1" -o "${1##*/}"; }
+          fetch platform-35_r02.zip & p1=$!
+          fetch build-tools_r35_linux.zip & p2=$!
+          fetch platform-tools_r37.0.3-linux.zip & p3=$!
+          fetch emulator-linux_x64-16970787.zip & p4=$!
+          fetch sys-img/google_apis/x86_64-35_r09.zip & p5=$!
+          wait "$p1" "$p2" "$p3" "$p4" "$p5"
+          mkdir -p platforms build-tools system-images/android-35/google_apis
+          unzip -q platform-35_r02.zip -d platforms
+          unzip -q build-tools_r35_linux.zip -d build-tools
+          mv build-tools/android-15 build-tools/35.0.0
+          unzip -q platform-tools_r37.0.3-linux.zip
+          unzip -q emulator-linux_x64-16970787.zip
+          unzip -q x86_64-35_r09.zip -d system-images/android-35/google_apis
+          cat > "$ANDROID_AVD_HOME/BeeLauncherSmoke.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$ANDROID_AVD_HOME/BeeLauncherSmoke.avd
+          target=android-35
+          EOF
+          cat > "$ANDROID_AVD_HOME/BeeLauncherSmoke.avd/config.ini" <<'EOF'
+          AvdId=BeeLauncherSmoke
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2560
+          hw.lcd.width=720
+          hw.lcd.height=1280
+          hw.lcd.density=320
+          hw.keyboard=yes
+          disk.dataPartition.size=2G
+          tag.id=google_apis
+          target=android-35
+          showDeviceFrame=no
+          EOF
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd BeeLauncherSmoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 360 bash -c 'while [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" != 1 ]; do sleep 3; done'
