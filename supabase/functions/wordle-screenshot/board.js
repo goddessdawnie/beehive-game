@@ -1,3 +1,5 @@
+import {reviewSolvedBoard} from './review.js';
+
 // Recompute Wordle feedback, including duplicate letters, before offering to save.
 export function grade(guess, answer) {
   const colors = Array(5).fill('B');
@@ -25,7 +27,7 @@ export function readBoard(result) {
   return {
     answer: winner.word,
     guesses: rows.length,
-    commentary: typeof result.commentary === 'string' ? result.commentary.trim().slice(0, 600) : '',
+    commentary: reviewSolvedBoard(rows),
   };
 }
 
@@ -37,7 +39,7 @@ export function readCroppedBoard(result, colors) {
   const words = Array.isArray(result?.words) ? result.words.map(normalizeWord) : [];
   const final = normalizeWord(result?.last_word);
   const derived = words.length === colors.length && words.every(Boolean) ?
-    readBoard({rows:colors.map((row,i)=>({word:words[i],colors:row})),commentary:result.commentary}) : null;
+    readBoard({rows:colors.map((row,i)=>({word:words[i],colors:row}))}) : null;
   if (derived && (!final || derived.answer === final)) return derived;
   if (!final) return null;
   return { answer:final, guesses:colors.length,

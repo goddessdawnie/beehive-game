@@ -7,10 +7,32 @@ const rows = [
   {word:'CLEAR', colors:'GBYYY'},
   {word:'CRANE', colors:'GGGGG'},
 ];
-test('a full board earns commentary without saving guesses or image', () => {
-  assert.deepEqual(readBoard({rows, commentary:'A last-guess win!', image:'ignored'}), {
-    answer:'CRANE', guesses:3, commentary:'A last-guess win!',
-  });
+test('a full board compares the actual guesses and ignores model commentary', () => {
+  const result = readBoard({rows, commentary:'Made up 42% skill', image:'ignored'});
+  assert.deepEqual(Object.keys(result).sort(), ['answer','commentary','guesses']);
+  assert.equal(result.answer,'CRANE');
+  assert.equal(result.guesses,3);
+  assert.match(result.commentary,/STOIC found C/);
+  assert.match(result.commentary,/CLEAR was the key follow-up: it locked C in slot 1/);
+  assert.match(result.commentary,/CRANE .*3\/6/);
+  assert.equal(result.commentary.split('\n\n').length,3);
+  assert.doesNotMatch(result.commentary,/42%/);
+});
+test('postgame review points out a near guess and the clue it still added', () => {
+  const answer='SHALL';
+  const guesses=['AUDIO','STARE','SLANT','SHALT',answer];
+  const result=readBoard({rows:guesses.map(word=>({word,colors:grade(word,answer)}))});
+  assert.match(result.commentary,/SHALT reused already gray T/);
+  assert.match(result.commentary,/locked H in slot 2 and L in slot 4/);
+  assert.match(result.commentary,/SHALL used L rather than T in slot 5/);
+});
+test('postgame review handles duplicate-gray letters and a first-guess win', () => {
+  const answer='PASTY';
+  const guesses=['SASSY','PANSY','PATSY',answer];
+  const result=readBoard({rows:guesses.map(word=>({word,colors:grade(word,answer)}))});
+  assert.match(result.commentary,/exactly 1 S/);
+  assert.doesNotMatch(result.commentary,/ruled out S/);
+  assert.match(readBoard({rows:[{word:'QUIET',colors:'GGGGG'}]}).commentary,/five greens on the first guess/);
 });
 test('reject unsolved, unreadable, inconsistent and extra rows', () => {
   assert.equal(readBoard({rows:rows.slice(0,-1)}), null);
@@ -28,7 +50,9 @@ import {findWordleGrid} from '../js/wordle-grid.js';
 
 test('cropped board extracts a valid final word even with an unreadable earlier row', () => {
   const colors=rows.map(r=>r.colors);
-  assert.equal(readCroppedBoard({words:rows.map(r=>r.word),last_word:'crane'},colors).answer,'CRANE');
+  assert.deepEqual(readCroppedBoard({words:rows.map(r=>r.word),last_word:'crane'},colors),readBoard({rows}));
+  const partial=readCroppedBoard({last_word:'CRANE',words:[null,'CLEAR','CRANE'],commentary:'not grounded'},colors);
+  assert.doesNotMatch(partial.commentary,/CLEAR|not grounded/);
   assert.equal(readCroppedBoard({last_word:'CRANE',words:[null,'CLEAR','CRANE']},colors).answer,'CRANE');
   assert.equal(readCroppedBoard({last_word:'CRANE'},colors.slice(0,-1)),null);
   assert.equal(readCroppedBoard({last_word:'abc123'},colors),null);
