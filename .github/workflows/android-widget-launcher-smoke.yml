@@ -1,3 +1,11 @@
+  File "<stdin>", line 8, in <module>
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/ast.py", line 52, in parse
+    return compile(source, filename, mode, flags,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<unknown>", line 5
+    needle='        show("");
+           ^
+SyntaxError: unterminated string literal (detected at line 5)
 name: Android widget launcher smoke
 on:
   push:
