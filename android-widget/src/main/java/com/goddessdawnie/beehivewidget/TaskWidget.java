@@ -56,8 +56,8 @@ public final class TaskWidget extends AppWidgetProvider {
         String status = state.status();
         v.setTextViewText(R.id.status, status);
         v.setViewVisibility(R.id.status, status.isEmpty() ? View.GONE : View.VISIBLE);
-        double rawComfort = snapshot == null ? Double.NaN : snapshot.optDouble("comfort");
-        int comfort = !Double.isFinite(rawComfort) || rawComfort < 0 ? -1 : (int)Math.round(Math.min(100, rawComfort));
+        int comfort = snapshot == null ? -1 : WidgetDisplay.displayPercent(snapshot.optDouble("comfort"),
+            snapshot.optString("comfort_updated_at", ""), java.time.Instant.now());
         WidgetDisplay.Comfort level = WidgetDisplay.Comfort.at(comfort);
         int meter = switch(level) {
             case UNKNOWN -> 0;

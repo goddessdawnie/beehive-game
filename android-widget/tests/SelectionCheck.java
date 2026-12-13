@@ -25,6 +25,11 @@ public final class SelectionCheck {
         require(WidgetDisplay.Tab.parse(null, true) == WidgetDisplay.Tab.ANYTIME);
         require(WidgetDisplay.Tab.parse(null, false) == tab);
         require(WidgetDisplay.Tab.parse("bogus", true) == tab);
+        require(WidgetDisplay.displayPercent(96, "2027-03-14T03:00:00Z", now) == 95);
+        require(WidgetDisplay.displayPercent(94.6002, "", now) == 95);
+        require(WidgetDisplay.displayPercent(26, "2027-03-14T03:00:00+00:00", now) == 25);
+        require(WidgetDisplay.displayPercent(30, "2027-03-14T06:00:00Z", now) == 30);
+        require(WidgetDisplay.displayPercent(Double.NaN, "", now) == -1);
         require(WidgetDisplay.Comfort.at(-1) == WidgetDisplay.Comfort.UNKNOWN);
         require(WidgetDisplay.Comfort.at(96) == WidgetDisplay.Comfort.WARM);
         require(WidgetDisplay.Comfort.at(95) == WidgetDisplay.Comfort.YELLOW);

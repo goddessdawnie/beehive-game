@@ -106,9 +106,13 @@ final class BeeApi {
         }
         JSONObject snapshot = new JSONObject().put("tasks", list);
         try {
-            JSONArray pet = (JSONArray) authed("/rest/v1/pet_state?select=comfort_value&limit=1", null);
-            if (pet.length() > 0 && !pet.getJSONObject(0).isNull("comfort_value"))
-                snapshot.put("comfort", pet.getJSONObject(0).getInt("comfort_value"));
+            JSONArray pet = (JSONArray) authed("/rest/v1/pet_state?select=comfort_value,comfort_updated_at&limit=1", null);
+            if (pet.length() > 0 && !pet.getJSONObject(0).isNull("comfort_value")) {
+                JSONObject row = pet.getJSONObject(0);
+                snapshot.put("comfort", row.getDouble("comfort_value"));
+                if (!row.isNull("comfort_updated_at"))
+                    snapshot.put("comfort_updated_at", row.getString("comfort_updated_at"));
+            }
         } catch (SignedOut e) { throw e; } catch (Exception ignored) { /* Comfort is optional. */ }
         // A catalog read failure must not hide Today/Anytime or overwrite the last good catalog.
         JSONObject previous = state.read("snapshot");
