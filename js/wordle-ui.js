@@ -9,6 +9,7 @@ export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
   const status = el('wordle-upload-status');
   const commentary = el('wordle-commentary');
   const save = el('wordle-save-answer');
+  commentary.style.whiteSpace = 'pre-line';
   let result = null;
   let busy = false;
   const setBusy = value => {
