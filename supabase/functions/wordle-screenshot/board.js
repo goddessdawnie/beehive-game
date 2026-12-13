@@ -16,11 +16,12 @@ export function grade(guess, answer) {
   return colors.join('');
 }
 
-function selectCommentary(value, fallback) {
+function selectCommentary(value, fallback, rows) {
   if (typeof value !== 'string') return fallback;
   const prose = value.trim();
   // Optional prose must never invalidate a recognized board or participate in saving.
-  return prose.length >= 35 && prose.length <= 850 && !/[<>]/.test(prose) ? prose : fallback;
+  return prose.length >= 35 && prose.length <= 850 && !/[<>]/.test(prose) &&
+    rows.some(({word}) => new RegExp(`\\b${word}\\b`, 'i').test(prose)) ? prose : fallback;
 }
 
 export function readBoard(result) {
@@ -34,7 +35,7 @@ export function readBoard(result) {
   return {
     answer: winner.word,
     guesses: rows.length,
-    commentary: selectCommentary(result.commentary, reviewSolvedBoard(rows)),
+    commentary: selectCommentary(result.commentary, reviewSolvedBoard(rows), rows),
   };
 }
 
