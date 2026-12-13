@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:padding="6dp" android:background="@drawable/panel">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical">
+    <ImageView android:id="@+id/kae" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/kae" android:scaleType="centerInside" android:contentDescription="Open Beehive"/>
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content">
+      <TextView android:id="@+id/tab" android:layout_width="match_parent" android:layout_height="25dp" android:gravity="center_vertical" android:textColor="#FFF4DD" android:textStyle="bold" android:text="Today ▾" android:maxLines="1"/>
+      <ProgressBar android:id="@+id/comfort" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:progressTint="#FFC274" android:contentDescription="Kae’s comfort"/>
+    </LinearLayout>
+    <TextView android:id="@+id/refresh" android:layout_width="32dp" android:layout_height="match_parent" android:gravity="center" android:textColor="#FFF4DD" android:textSize="19sp" android:text="↻" android:contentDescription="Refresh Beehive tasks"/>
+  </LinearLayout>
+  <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#F7E5C5" android:maxLines="2" android:textSize="11sp"/>
+  <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:textColor="#F7E5C5" android:textSize="12sp"/>
+    <ListView android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="vertical" android:divider="#34444A" android:dividerHeight="1dp"/>
+  </FrameLayout>
+</LinearLayout>

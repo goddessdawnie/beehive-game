@@ -301,3 +301,27 @@ test('Wordle keeps one date and answer per owner; an older upload cannot overwri
   await assert.rejects(save('2020-01-02','TRIBE'),/permission denied/);
  } finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
 });
+
+test('widget checks a task off once without touching notes or reviving cancelled tasks', async () => {
+ const t=(await command('task.create',{title:'Feed Minnie (synthetic)',difficulty:'tiny',due_at:'2036-01-03T10:00:00-05:00',recurrence_rule:'daily'})).result;
+ const cancelled=(await command('task.create',{title:'Cancelled widget task (synthetic)'})).result;
+ await mutate('task.status','tasks',cancelled.id,{status:'cancelled'});
+ await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+ await db.exec('set role authenticated');
+ try {await assert.rejects(q('select public.beehive_widget_complete($1)',[t.id]),/Task not found/);}
+ finally {await db.exec('reset role');}
+ await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+ await db.exec('set role authenticated');
+ try {
+  assert.equal((await q('select public.beehive_widget_complete($1) status',[t.id]))[0].status,'completed');
+  await q('select public.complete_task_with_notes($1,$2)',[t.id,'Added in Beehive']);
+  assert.equal((await q('select public.beehive_widget_complete($1) status',[t.id]))[0].status,'completed');
+  assert.equal((await q('select public.beehive_widget_complete($1) status',[cancelled.id]))[0].status,'cancelled');
+ } finally {await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
+ assert.equal((await current('tasks',t.id)).completion_notes,'Added in Beehive');
+ assert.equal((await q('select * from reward_ledger where task_id=$1',[t.id])).length,1);
+ assert.equal((await q('select * from tasks where recurrence_series_id=$1',[t.recurrence_series_id])).length,2);
+ await db.exec('set role anon');
+ try {await assert.rejects(q('select public.beehive_widget_complete($1)',[t.id]),/permission denied/);}
+ finally {await db.exec('reset role');}
+});
