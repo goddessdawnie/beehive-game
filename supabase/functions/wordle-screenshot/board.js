@@ -16,6 +16,14 @@ export function grade(guess, answer) {
   return colors.join('');
 }
 
+function selectCommentary(value, fallback, rows) {
+  if (typeof value !== 'string') return fallback;
+  const prose = value.trim();
+  // Optional prose must never invalidate a recognized board or participate in saving.
+  return prose.length >= 35 && prose.length <= 850 && !/[<>]/.test(prose) &&
+    rows.some(({word}) => new RegExp(`\\b${word}\\b`, 'i').test(prose)) ? prose : fallback;
+}
+
 export function readBoard(result) {
   const rows = result?.rows;
   if (!Array.isArray(rows) || rows.length < 1 || rows.length > 6) return null;
@@ -27,7 +35,7 @@ export function readBoard(result) {
   return {
     answer: winner.word,
     guesses: rows.length,
-    commentary: reviewSolvedBoard(rows),
+    commentary: selectCommentary(result.commentary, reviewSolvedBoard(rows), rows),
   };
 }
 
@@ -39,7 +47,7 @@ export function readCroppedBoard(result, colors) {
   const words = Array.isArray(result?.words) ? result.words.map(normalizeWord) : [];
   const final = normalizeWord(result?.last_word);
   const derived = words.length === colors.length && words.every(Boolean) ?
-    readBoard({rows:colors.map((row,i)=>({word:words[i],colors:row}))}) : null;
+    readBoard({rows:colors.map((row,i)=>({word:words[i],colors:row})), commentary:result?.commentary}) : null;
   if (derived && (!final || derived.answer === final)) return derived;
   if (!final) return null;
   return { answer:final, guesses:colors.length,

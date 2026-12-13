@@ -59,11 +59,11 @@ function reviewMoves(rows) {
 
 export function reviewSolvedBoard(rows) {
   if (rows.length === 1) return rows[0].word + ' went straight through: five greens on the first guess. ' +
-    'No narrowing phase to review; the board can’t tell us whether it was a hunch or a lucky opener.';
+    'Yesterday’s answer did all the work. Convenient.';
   const moves = reviewMoves(rows.slice(0,-1));
   const paragraphs=[];
   const opening = moves[0];
-  paragraphs.push(opening.word + ' ' + describe(opening) +
+  paragraphs.push('Yesterday handed you ' + opening.word + '. It ' + describe(opening) +
     (opening.greens.length ? ', leaving ' + pattern(opening.after) + '.' : '.'));
 
   if (moves.length > 1) {
