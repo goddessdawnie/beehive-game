@@ -1,11 +1,3 @@
-  File "<stdin>", line 8, in <module>
-  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/ast.py", line 52, in parse
-    return compile(source, filename, mode, flags,
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "<unknown>", line 5
-    needle='        show("");
-           ^
-SyntaxError: unterminated string literal (detected at line 5)
 name: Android widget launcher smoke
 on:
   push:
@@ -91,9 +83,7 @@ jobs:
           base=Path('fixture/java/com/goddessdawnie/beehivewidget')
           p=base/'SetupActivity.java'
           s=p.read_text()
-          needle='        show("");
-              }
-          '
+          needle='        show("");\n    }\n'
           assert s.count(needle)==1
           p.write_text(s.replace(needle, '        if (getIntent().getBooleanExtra("seed_test", false)) {\n            try {\n                LocalStore store = new LocalStore(this);\n                store.save("session", new org.json.JSONObject());\n                org.json.JSONArray tasks = new org.json.JSONArray();\n                java.time.Instant now = java.time.Instant.now();\n                String today = java.time.LocalDate.ofInstant(now, java.time.ZoneId.of("America/New_York")).toString();\n                for (int i = 1; i <= 10; i++) {\n                    tasks.put(new org.json.JSONObject()\n                        .put("id", new java.util.UUID(0, i).toString())\n                        .put("title", i == 10 ? "Fixture Anytime" : "Fixture task " + i)\n                        .put("created_at", now.minusSeconds(i).toString())\n                        .put("planned_on", i == 10 ? org.json.JSONObject.NULL : today)\n                        .put("due_at", i == 1 ? now.minusSeconds(120).toString() : org.json.JSONObject.NULL));\n                }\n                store.save("snapshot", new org.json.JSONObject().put("tasks", tasks).put("comfort", 65));\n                store.status("");\n                TaskWidget.render(this);\n            } catch (Exception e) { throw new RuntimeException(e); }\n        }\n        show("");\n        if (getIntent().getBooleanExtra("pin_test", false)) {\n            getWindow().getDecorView().postDelayed(() -> {\n                boolean accepted = android.appwidget.AppWidgetManager.getInstance(this).requestPinAppWidget(\n                    new android.content.ComponentName(this, TaskWidget.class), null, null);\n                android.util.Log.i("BeeWidgetFixture", "pin requested: " + accepted);\n            }, 500);\n        }\n    }\n', 1))
           (base/'BeeApi.java').write_text('package com.goddessdawnie.beehivewidget;\nimport android.content.Context;\nimport android.util.Log;\nfinal class BeeApi {\n static final String WEB = "https://example.org/";\n static final class SignedOut extends Exception {}\n BeeApi(Context context) {}\n void signIn(String e,String p) throws Exception { throw new IllegalStateException("offline fixture"); }\n void refresh() throws Exception {}\n String complete(String id) throws Exception { Log.i("BeeWidgetFixture", "complete:"+id); if (id.endsWith("0002")) throw new java.io.IOException("fixture failure"); return "completed"; }\n}\n')
