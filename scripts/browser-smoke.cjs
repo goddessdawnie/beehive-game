@@ -45,9 +45,15 @@ for(const viewport of [{width:393,height:851},{width:1280,height:900}]){
 const ctx=await browser.newContext({viewport,serviceWorkers:'block'});const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
 // Pre-existing one-slot Android calibration must migrate without touching actual inventory.
 await page.addInitScript(()=>localStorage.setItem('beehive:cushion-layout:v1:2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b',JSON.stringify({left:29,bottom:11,width:47,height:15})));
+let ambientCalls=0, chamberChatCalls=0;
 // Browser-only art fixtures exercise future approved registration without adding a shop item or purchase.
 await page.route('**/*',route=>{
  const url=route.request().url();
+ if(url.endsWith('/functions/v1/kae-ambient')){
+  ambientCalls++;
+  return route.fulfill({contentType:'application/json',body:JSON.stringify({line:'Fixture chamber blurb '+ambientCalls})});
+ }
+ if(url.endsWith('/functions/v1/kae-chat')){chamberChatCalls++;return route.abort();}
  if(url===origin+'/assets/scene-catalog.json'){
   const catalog=JSON.parse(fs.readFileSync(path.join(root,'assets/scene-catalog.json'),'utf8'));
   catalog.assets.push({id:'fixture_vial',label:'Fixture vial',slots:['inventory_item'],renderer:'inventory_image',
@@ -68,6 +74,15 @@ await page.waitForFunction(()=>document.querySelector('#coins')?.textContent==='
 assert.equal(await page.locator('#coinledger').textContent(),'25 earned · 14 spent','Totals include ledger debits and care spending');
 assert.equal(await page.evaluate(()=>window.tableReads.reward_ledger||0),0,'No historical reward rows are downloaded');
 assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='reward_ledger_totals').length),1,'Initial full refresh fetches one aggregate');
+
+// A real chamber click refreshes its blurb, never Chat or navigation.
+await page.waitForFunction(()=>document.querySelector('#kae-ambient')?.textContent==='Fixture chamber blurb 1');
+await page.locator('#kaetap').click();
+await page.waitForFunction(()=>document.querySelector('#kae-ambient')?.textContent==='Fixture chamber blurb 2');
+await page.locator('#kaetap').click();
+assert.equal(ambientCalls,2,'Rapid taps do not generate new observations');
+assert.equal(chamberChatCalls,0,'Chamber taps do not invoke Chat');
+assert.equal(await page.locator('#kae-ambient').isVisible(),true);
 
 // A choice records reaction without removing the suggestion or completion notes.
 await page.locator('#tab-play').click();
@@ -524,12 +539,11 @@ const markdownText=await markdownLine.innerText();
 assert.ok(markdownText.includes('*literal*'),'Escaped stars remain literal');
 assert.ok(markdownText.includes('<script>bad()</script>'),'Angle brackets stay text');
 
+const requestsBeforeChamberTap=await page.evaluate(()=>window.chatRequests.length);
+const historyBeforeChamberTap=await page.locator('#chatlog .chat-line').allTextContents();
 await page.locator('#kaetap').click();
-await page.waitForFunction(()=>window.chatRequests.length===3);
-assert.equal(await page.evaluate(()=>window.chatRequests[2].mode),'tap','Kae tap still uses the existing chat endpoint');
-await page.waitForFunction(()=>document.querySelectorAll('#chatlog .chat-line').length===6);
-assert.match(await page.locator('#chatlog .chat-line').last().innerText(),/You have summoned His Lordship\./,'Kae tap appends one saved reply');
-assert.equal(await page.locator('#chatlog .chat-line').last().locator('strong').textContent(),'Kae: ','Tap-generated message retains Kae authorship');
+assert.equal(await page.evaluate(()=>window.chatRequests.length),requestsBeforeChamberTap,'Chamber tap must not send a Chat request');
+assert.deepEqual(await page.locator('#chatlog .chat-line').allTextContents(),historyBeforeChamberTap,'Chamber tap leaves the saved Chat history alone');
 
 await page.locator('#tab-tasks').click();
 await page.locator('[data-filter="completed"]').click();

@@ -33,7 +33,7 @@ test('safe Markdown and copy behavior remain text-node based, never HTML injecti
  assert.match(source,/\.from\('mochi_messages'\)\.select\('role,content,created_at'\)/);
  assert.match(source,/\.order\('created_at',\{ascending:false\}\)\.limit\(30\)/);
 });
-test('controller preserves one pending request and does not double-submit tap or gift',async()=>{
+test('controller preserves one pending request and does not let a tap into chat or double-submit a gift',async()=>{
  const elements={
   'chattext':{value:'',style:{},scrollHeight:20,addEventListener(){}},
   'chat':{onsubmit:null,querySelector(){return {disabled:false,textContent:'Send'}},requestSubmit(){}},
@@ -53,17 +53,18 @@ test('controller preserves one pending request and does not double-submit tap or
    db:{auth:{getSession:async()=>({data:{session:{access_token:'test-only'}}})}},
    el,notice:()=>{},endpoint:'https://invalid.example/functions/v1/kae-chat',apiKey:'test-publishable'
   });
-  assert.equal(typeof elements.kaetap.onclick,'function','Tap remains wired');
+  assert.equal(elements.kaetap.onclick,null,'Chat never owns the chamber tap');
+  await controller.kaeInitiate('tap');
+  assert.equal(requests.length,0,'A stale caller cannot issue a chat tap');
   assert.equal(typeof elements.chat.onsubmit,'function','Send remains wired');
   assert.equal(controller.isBusy(),false);
-  const pending=controller.kaeInitiate('tap');
+  const pending=controller.kaeInitiate('gift','first-id');
   assert.equal(controller.isBusy(),true,'Busy is synchronous before authentication');
   await controller.kaeInitiate('gift','hypothetical-id');
   await Promise.resolve();
   assert.equal(requests.length,1,'No second call is made while Kae is responding');
-  assert.equal(JSON.parse(requests[0].options.body).mode,'tap');
+  assert.deepEqual(JSON.parse(requests[0].options.body),{mode:'gift',item_id:'first-id'});
   assert.equal(requests[0].options.headers.Authorization,'Bearer test-only');
-  assert.equal(elements.kaetap.disabled,true);
   complete({ok:true,json:async()=>({skipped:true})});
   await pending;
   assert.equal(controller.isBusy(),false);
