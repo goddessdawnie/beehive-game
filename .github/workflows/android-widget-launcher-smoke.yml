@@ -1,0 +1,116 @@
+name: Android widget launcher smoke
+on:
+  push:
+    branches: ['feature/android-task-widget', 'feature/widget-possibilities']
+    paths: ['android-widget/**', '.github/workflows/android-widget-launcher-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Boot Android 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-home"
+          mkdir -p "$ANDROID_HOME" "$ANDROID_AVD_HOME/BeeLauncherSmoke.avd" "$ANDROID_USER_HOME"
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+            echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+          } >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          cd "$ANDROID_HOME"
+          base=https://dl.google.com/android/repository
+          fetch() { curl -fLsS --retry 2 --max-time 240 "$base/$1" -o "${1##*/}"; }
+          fetch platform-35_r02.zip & p1=$!
+          fetch build-tools_r35_linux.zip & p2=$!
+          fetch platform-tools_r37.0.3-linux.zip & p3=$!
+          fetch emulator-linux_x64-16970787.zip & p4=$!
+          fetch sys-img/google_apis/x86_64-35_r09.zip & p5=$!
+          wait "$p1" "$p2" "$p3" "$p4" "$p5"
+          mkdir -p platforms build-tools system-images/android-35/google_apis
+          unzip -q platform-35_r02.zip -d platforms
+          unzip -q build-tools_r35_linux.zip -d build-tools
+          mv build-tools/android-15 build-tools/35.0.0
+          unzip -q platform-tools_r37.0.3-linux.zip
+          unzip -q emulator-linux_x64-16970787.zip
+          unzip -q x86_64-35_r09.zip -d system-images/android-35/google_apis
+          cat > "$ANDROID_AVD_HOME/BeeLauncherSmoke.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$ANDROID_AVD_HOME/BeeLauncherSmoke.avd
+          target=android-35
+          EOF
+          cat > "$ANDROID_AVD_HOME/BeeLauncherSmoke.avd/config.ini" <<'EOF'
+          AvdId=BeeLauncherSmoke
+          image.sysdir.1=system-images/android-35/google_apis/x86_64/
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2560
+          hw.lcd.width=720
+          hw.lcd.height=1280
+          hw.lcd.density=320
+          hw.keyboard=yes
+          disk.dataPartition.size=2G
+          tag.id=google_apis
+          target=android-35
+          showDeviceFrame=no
+          EOF
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd BeeLauncherSmoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 360 bash -c 'while [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" != 1 ]; do sleep 3; done'
+      - name: Verify launcher with synthetic tasks
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          cp -R android-widget/src/main "$work/fixture"
+          cd "$work"
+          python3 - <<'PYRUN'
+          from pathlib import Path
+          base=Path('fixture/java/com/goddessdawnie/beehivewidget')
+          p=base/'SetupActivity.java'
+          s=p.read_text()
+          needle='        show("");\n    }\n'
+          assert s.count(needle)==1
+          p.write_text(s.replace(needle, '        if (getIntent().getBooleanExtra("seed_test", false)) {\n            try {\n                LocalStore store = new LocalStore(this);\n                store.save("session", new org.json.JSONObject());\n                org.json.JSONArray tasks = new org.json.JSONArray();\n                java.time.Instant now = java.time.Instant.now();\n                String today = java.time.LocalDate.ofInstant(now, java.time.ZoneId.of("America/New_York")).toString();\n                for (int i = 1; i <= 10; i++) {\n                    tasks.put(new org.json.JSONObject()\n                        .put("id", new java.util.UUID(0, i).toString())\n                        .put("title", i == 10 ? "Fixture Anytime" : "Fixture task " + i)\n                        .put("created_at", now.minusSeconds(i).toString())\n                        .put("planned_on", i == 10 ? org.json.JSONObject.NULL : today)\n                        .put("due_at", i == 1 ? now.minusSeconds(120).toString() : org.json.JSONObject.NULL));\n                }\n                store.save("snapshot", new org.json.JSONObject().put("tasks", tasks).put("comfort", 25)\n                    .put("possibilities", new org.json.JSONArray()\n                      .put(new org.json.JSONObject().put("title", "Fixture possibility")\n                           .put("id", "00000000-0000-0000-0000-000000000088"))));\n                store.status("");\n                TaskWidget.render(this);\n            } catch (Exception e) { throw new RuntimeException(e); }\n        }\n        show("");\n        if (getIntent().getBooleanExtra("pin_test", false)) {\n            getWindow().getDecorView().postDelayed(() -> {\n                boolean accepted = android.appwidget.AppWidgetManager.getInstance(this).requestPinAppWidget(\n                    new android.content.ComponentName(this, TaskWidget.class), null, null);\n                android.util.Log.i("BeeWidgetFixture", "pin requested: " + accepted);\n            }, 500);\n        }\n    }\n', 1))
+          (base/'BeeApi.java').write_text('package com.goddessdawnie.beehivewidget;\nimport android.content.Context;\nimport android.util.Log;\nfinal class BeeApi {\n static final String WEB = "https://example.org/";\n static final class SignedOut extends Exception {}\n BeeApi(Context context) {}\n void signIn(String e,String p) throws Exception { throw new IllegalStateException("offline fixture"); }\n void refresh() throws Exception {}\n void refreshPossibilities() throws Exception {}\n private static String failedRequest;\n void completePossibility(String id, String request) throws Exception {\n   Log.i("BeeWidgetFixture", "possibility:"+id+":"+request);\n   if (failedRequest == null) { failedRequest=request; throw new java.io.IOException("fixture response lost"); }\n   if (!failedRequest.equals(request)) throw new java.io.IOException("retry token changed");\n }\n String complete(String id) throws Exception { Log.i("BeeWidgetFixture", "complete:"+id); if (id.endsWith("0002")) throw new java.io.IOException("fixture failure"); return "completed"; }\n}\n')
+          Path('smoke.py').write_text("\nimport re, subprocess, time, xml.etree.ElementTree as ET\nadb=['adb','-s','emulator-5554']\ndef shell(*args): return subprocess.check_output(adb+['shell',*args],text=True)\ndef view():\n    shell('uiautomator','dump','/data/local/tmp/bee-smoke.xml')\n    return list(ET.fromstring(shell('cat','/data/local/tmp/bee-smoke.xml')).iter('node'))\ndef visible(predicate, seconds=24):\n    end=time.monotonic()+seconds\n    seen=[]\n    while time.monotonic()<end:\n        try:\n            seen=view()\n            for n in seen:\n                if predicate(n.attrib): return n.attrib\n        except (subprocess.CalledProcessError,ET.ParseError): pass\n        time.sleep(1)\n    raise AssertionError('Expected control absent: '+str([(n.get('text'),n.get('content-desc')) for n in seen if n.get('text') or n.get('content-desc')]))\ndef label(text):\n    return visible(lambda a:text in (a.get('text'),a.get('content-desc')))\ndef tap(n):\n    x,y,X,Y=map(int,re.findall(r'\\d+',n['bounds']))\n    shell('input','tap',str((x+X)//2),str((y+Y)//2))\ndef has(text):\n    return any(text in (n.get('text'),n.get('content-desc')) for n in view())\nshell('input','keyevent','82')\npin_button = lambda a:a.get('clickable')=='true' and (a.get('text','').lower() in ('add','add automatically','add widget','add to home screen') or a.get('resource-id','').endswith(':id/widget_cell'))\nfor attempt in range(3):\n    # boot_completed can precede Home starting. Wait for the actual launcher before asking it to pin.\n    shell('input','keyevent','HOME')\n    visible(lambda a:'launcher' in a.get('package',''), seconds=20)\n    shell('am','start','-S','-W','-n','com.goddessdawnie.beehivewidget/.SetupActivity','--ez','seed_test','true','--ez','pin_test','true')\n    try:\n        tap(visible(pin_button, seconds=12))\n        break\n    except AssertionError:\n        if attempt==2: raise\ntime.sleep(2)\nshell('input','keyevent','HOME')\nlabel('Today ▾')\nlabel('Complete Fixture task 1')\ntap(label('Today ▾'))\nlabel('Anytime ▾')\nlabel('Complete Fixture Anytime')\ntap(label('Anytime ▾'))\nlabel('Possibilities ▾')\nlabel('! Kae needs attention')\ntap(label('Complete Fixture possibility'))\nlabel('Can’t confirm. Tap the row to retry.')\ntap(label('Complete Fixture possibility'))\nlabel('No more Possibilities in this pass')\nassert not has('Complete Fixture possibility'), 'confirmed possibility remained visible'\ntap(label('Possibilities ▾'))\nlabel('Today ▾')\ntap(label('Complete Fixture task 1'))\nlabel('Complete Fixture task 2')\nassert not has('Complete Fixture task 1'), 'success left checked row visible'\ntap(label('Complete Fixture task 2'))\nlabel('Can’t confirm. Tap ↻ to check.')\nlabel('Complete Fixture task 2')\nlog=subprocess.check_output(adb+['logcat','-d','-s','BeeWidgetFixture'],text=True)\nassert log.count('complete:00000000-0000-0000-0000-000000000001')==1\nassert log.count('complete:00000000-0000-0000-0000-000000000002')==1\npossibility_calls=[l.split('possibility:')[1] for l in log.splitlines() if 'possibility:' in l]\nassert len(possibility_calls)==2 and len(set(possibility_calls))==1, possibility_calls\nprint('Launcher pin, 3-tab cycle, Today and Possibility checks, retry token, and critical banner passed.')\n\n\ndef resource(suffix):\n    return visible(lambda a:a.get('resource-id','').endswith(':id/'+suffix), seconds=10)\ndef bounds(n):\n    return tuple(map(int,re.findall(r'\\d+',n['bounds'])))\ndef swipe(x,y,X,Y,ms):\n    shell('input','swipe',str(x),str(y),str(X),str(Y),str(ms))\ndef tasks_seen():\n    return {n.get('content-desc') for n in view() if n.get('content-desc','').startswith('Complete Fixture task ')}\ntap(label('Refresh Beehive tasks'))\ntime.sleep(1)\ninitial=tasks_seen()\nx,y,X,Y=bounds(resource('rows'))\nassert len(initial)<8, 'fixture unexpectedly fits in one view'\nfor i in range(4):\n    swipe((x+X)//2,Y-7,(x+X)//2,y+7,380)\n    time.sleep(.4)\n    if tasks_seen()-initial: break\nelse: raise AssertionError('Swiping never revealed another task')\nprint('Scrolling revealed additional task rows.')\n\nx,y,X,Y=bounds(resource('rows'))\nstarting=(X-x,Y-y)\nhx,hy,hX,hY=bounds(label('Today ▾'))\nswipe((hx+hX)//2,(hy+hY)//2,(hx+hX)//2,(hy+hY)//2,850)\n# Expand toward the available portion of the screen. The launcher owns the resize controls.\ncandidates=[('bottom',0,175,1280-Y),('top',0,-175,y),('right',165,0,720-X),('left',-165,0,x)]\nseen=[]\nfor edge,dx,dy,space in sorted(candidates,key=lambda q:q[3],reverse=True):\n    if space<180: continue\n    handle=next((n.attrib for n in view() if n.get('resource-id','').endswith(':id/widget_resize_'+edge+'_handle')),None)\n    if not handle: continue\n    ax,ay,AX,AY=bounds(handle)\n    px,py=(ax+AX)//2,(ay+AY)//2\n    swipe(px,py,px+dx,py+dy,650)\n    time.sleep(.7)\n    bx,by,bX,bY=bounds(resource('rows'))\n    seen.append((edge,bX-bx,bY-by))\n    if bX-bx>starting[0] or bY-by>starting[1]:\n        label('! Kae needs attention')\n        print('Launcher resize enlarged the widget task list:', starting, 'to', (bX-bx,bY-by))\n        break\nelse: raise AssertionError('Resize did not enlarge the widget: '+str(seen)+'; '+str([(n.get('resource-id'),n.get('text'),n.get('content-desc')) for n in view() if n.get('resource-id') or n.get('text')]))\n")
+          PYRUN
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          android="$ANDROID_HOME/platforms/android-35/android.jar"
+          out="$(mktemp -d)"
+          trap 'rm -rf "$out"' EXIT
+          mkdir -p "$out"/{java,classes,dex}
+          "$bt/aapt2" compile --dir fixture/res -o "$out/res.zip"
+          sed 's/<manifest xmlns:android=/<manifest package="com.goddessdawnie.beehivewidget" xmlns:android=/' fixture/AndroidManifest.xml > "$out/AndroidManifest.xml"
+          "$bt/aapt2" link -I "$android" --manifest "$out/AndroidManifest.xml" --java "$out/java" --min-sdk-version 26 --target-sdk-version 35 "$out/res.zip" -o "$out/raw.apk"
+          mapfile -t files < <(find "$out/java" fixture/java -name '*.java')
+          javac --release 17 -cp "$android" -d "$out/classes" "${files[@]}"
+          jar cf "$out/classes.jar" -C "$out/classes" .
+          "$bt/d8" --release --min-api 26 --lib "$android" --output "$out/dex" "$out/classes.jar"
+          (cd "$out/dex"; zip -q "$out/raw.apk" classes.dex)
+          "$bt/zipalign" -f 4 "$out/raw.apk" "$out/aligned.apk"
+          keytool -genkeypair -keystore "$out/debug.p12" -storepass android -alias fixture -keyalg RSA -dname 'CN=Widget offline fixture' -validity 3 >/dev/null 2>&1
+          "$bt/apksigner" sign --ks "$out/debug.p12" --ks-pass pass:android --out fixture.apk "$out/aligned.apk"
+          "$bt/apksigner" verify fixture.apk
+
+          adb install -r fixture.apk
+          python3 smoke.py
+      - name: Android startup diagnostics
+        if: failure()
+        run: |
+          if test -e "$RUNNER_TEMP/emulator.log"; then tail -100 "$RUNNER_TEMP/emulator.log"; fi
+          adb logcat -d -s AndroidRuntime BeeWidgetFixture | tail -60 || true

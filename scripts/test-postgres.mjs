@@ -254,7 +254,37 @@ try{
  await blocked(observer,b,a);await a.query('commit');
  assert.equal((await cancel).rows[0].cancelled,false);await b.query('commit');
  console.log('PASS worker claim/cancellation race');
- console.log('All 5 native concurrency checks passed.');
+ // Same widget tap arriving from two separate connections creates one task and one reward.
+ const poss=(await command(a,'possibility.create',{title:'Concurrent synthetic widget possibility',suggested_difficulty:'tiny'})).result;
+ const req= randomUUID(), rolledRequest=randomUUID();
+ const widgetCall=(c,id)=>c.query('select public.beehive_widget_complete_possibility($1,$2) id',[poss.id,id]);
+ const widgetBegin=async c=>{
+   await c.query('begin');
+   await c.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+   await c.query('set local role authenticated');
+ };
+ await widgetBegin(a);
+ const firstWidget=(await widgetCall(a,req)).rows[0].id;
+ await widgetBegin(b);
+ const waiter=widgetCall(b,req);waiter.catch(()=>{});
+ await blocked(observer,b,a);
+ await a.query('commit');
+ assert.equal((await waiter).rows[0].id,firstWidget);
+ await b.query('commit');
+ assert.deepEqual((await observer.query('select count(*)::int n from reward_ledger where task_id=$1',[firstWidget])).rows,[{n:1}]);
+ // A rejected transaction leaves neither a receipt nor a task; the same tap can then succeed.
+ await widgetBegin(a);
+ const rolledWidget=(await widgetCall(a,rolledRequest)).rows[0].id;
+ await a.query('rollback');
+ assert.equal((await observer.query('select id from tasks where id=$1',[rolledWidget])).rowCount,0);
+ assert.equal((await observer.query('select task_id from bee.widget_possibility_receipts where owner_id=$1 and request_id=$2',[owner,rolledRequest])).rowCount,0);
+ await widgetBegin(b);
+ const recovered=(await widgetCall(b,rolledRequest)).rows[0].id;
+ assert.notEqual(recovered,rolledWidget);
+ await b.query('commit');
+ assert.equal((await observer.query('select count(*)::int n from tasks where owner_id=$1 and activity_id=$2',[owner,poss.id])).rows[0].n,2);
+ console.log('PASS native widget Possibility idempotency and rollback');
+ console.log('All 6 native concurrency checks passed.');
  if(process.env.BEE_TEST_REST==='yes')await testRest(observer,url.toString(),owner,other);
 }finally{
  // Closing sessions rolls back any unfinished transaction before dropping our database.

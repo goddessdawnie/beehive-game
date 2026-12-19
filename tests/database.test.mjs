@@ -301,3 +301,79 @@ test('Wordle keeps one date and answer per owner; an older upload cannot overwri
   await assert.rejects(save('2020-01-02','TRIBE'),/permission denied/);
  } finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
 });
+
+test('widget checks a task off once without touching notes or reviving cancelled tasks', async () => {
+ const t=(await command('task.create',{title:'Feed Minnie (synthetic)',difficulty:'tiny',due_at:'2036-01-03T10:00:00-05:00',recurrence_rule:'daily'})).result;
+ const cancelled=(await command('task.create',{title:'Cancelled widget task (synthetic)'})).result;
+ await mutate('task.status','tasks',cancelled.id,{status:'cancelled'});
+ await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+ await db.exec('set role authenticated');
+ try {await assert.rejects(q('select public.beehive_widget_complete($1)',[t.id]),/Task not found/);}
+ finally {await db.exec('reset role');}
+ await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+ await db.exec('set role authenticated');
+ try {
+  assert.equal((await q('select public.beehive_widget_complete($1) status',[t.id]))[0].status,'completed');
+  await q('select public.complete_task_with_notes($1,$2)',[t.id,'Added in Beehive']);
+  assert.equal((await q('select public.beehive_widget_complete($1) status',[t.id]))[0].status,'completed');
+  assert.equal((await q('select public.beehive_widget_complete($1) status',[cancelled.id]))[0].status,'cancelled');
+ } finally {await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
+ assert.equal((await current('tasks',t.id)).completion_notes,'Added in Beehive');
+ assert.equal((await q('select * from reward_ledger where task_id=$1',[t.id])).length,1);
+ assert.equal((await q('select * from tasks where recurrence_series_id=$1',[t.recurrence_series_id])).length,2);
+ await db.exec('set role anon');
+ try {await assert.rejects(q('select public.beehive_widget_complete($1)',[t.id]),/permission denied/);}
+ finally {await db.exec('reset role');}
+});
+
+test('widget Possibility completion is atomic, reusable, scope-checked and replay-safe', async () => {
+ const a=(await command('possibility.create',{title:'Synthetic widget catalog',notes:'Seed notes',category:'other',locations:[' Kitchen ','','Desk'],suggested_difficulty:'medium'})).result;
+ const unrated=(await command('possibility.create',{title:'Synthetic unrated widget catalog'})).result;
+ const foreign=(await command('possibility.create',{title:'Synthetic other-owner catalog'},randomUUID(),other)).result;
+ const req=randomUUID(), rejected=randomUUID();
+ const check=async(aid,rid)=>(await q('select public.beehive_widget_complete_possibility($1,$2) id',[aid,rid]))[0].id;
+ const as=async(role,user,fn)=>{
+   await db.exec('reset role');
+   await q("select set_config('request.jwt.claim.sub',$1,false)",[user]);
+   await db.exec('set role '+role);
+   try { return await fn(); } finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
+ };
+ const taskId=await as('authenticated',owner,async()=>{
+   await assert.rejects(check(foreign.id,rejected),/Active possibility not found/);
+   assert.equal((await q('select count(*)::int n from bee.widget_possibility_receipts where request_id=$1',[rejected]))[0].n,0);
+   const [first,duplicate]=await Promise.all([check(a.id,req),check(a.id,req)]);
+   assert.equal(first,duplicate);
+   await assert.rejects(check(unrated.id,req),/Request ID reused/);
+   await q('select public.complete_task_with_notes($1,$2)',[first,'Added later in full app']);
+   assert.equal(await check(a.id,req),first);
+   return first;
+ });
+ const task=await current('tasks',taskId);
+ assert.equal(task.status,'completed');
+ assert.equal(task.task_origin,'user');
+ assert.equal(task.task_location,'Kitchen, Desk');
+ assert.equal(task.instructions,'Seed notes');
+ assert.equal(task.difficulty,'medium');
+ assert.equal(task.completion_notes,'Added later in full app');
+ assert.equal(task.reward_coins,5);
+ assert.deepEqual(await q('select coins_delta from reward_ledger where task_id=$1',[taskId]),[{coins_delta:5}]);
+ const aAfter=await current('possibilities',a.id);
+ assert.equal(aAfter.active,true);
+ assert.equal(aAfter.times_done,1);
+ await as('authenticated',other,async()=>{
+   assert.equal((await q('select count(*)::int n from bee.widget_possibility_receipts where request_id=$1',[req]))[0].n,0);
+   await assert.rejects(check(a.id,req),/Active possibility not found/);
+ });
+ await as('anon','',()=>assert.rejects(check(a.id,req),/permission denied/));
+ await q('update activity_catalog set active=false where id=$1',[a.id]);
+ await as('authenticated',owner,async()=>{
+   assert.equal(await check(a.id,req),taskId);
+   await assert.rejects(check(a.id,randomUUID()),/Active possibility not found/);
+   const one=await check(unrated.id,rejected);
+   assert.notEqual(one,taskId);
+   const fresh=await check(unrated.id,randomUUID());
+   assert.notEqual(fresh,one);
+   assert.deepEqual(await q('select difficulty,reward_coins,status from tasks where id=$1',[fresh]),
+      [{difficulty:null,reward_coins:5,status:'completed'}]);
+ });
+});
