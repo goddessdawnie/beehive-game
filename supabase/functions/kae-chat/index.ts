@@ -1,3 +1,4 @@
+import { attachmentTurn } from "./attachment.js";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { recentConversationMessages, compactRecentTaskActivity, explicitlyResumesOlderTopic } from "./history-context.js";
 const cors={"Access-Control-Allow-Origin":"https://goddessdawnie.github.io","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json"};
@@ -13,10 +14,14 @@ Deno.serve(async(req)=>{
  const db=createClient(url,key,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data:{user},error:authError}=await db.auth.getUser(token);
  if(authError||!user)return reply({error:"Session expired; sign in again"},401);
+ if(Number(req.headers.get("content-length"))>2200000)return reply({error:"File too large"},413);
  let body;try{body=await req.json()}catch{return reply({error:"Invalid request"},400)}
  const mode=body?.mode==="tap"?"tap":body?.mode==="arrival"?"arrival":body?.mode==="gift"?"gift":"chat";
  const message=typeof body?.message==="string"?body.message.trim():"";
- if((mode==="chat"&&!message)||message.length>4000)return reply({error:"Message must be 1–4000 characters"},400);
+ const turn=body?.attachment!==undefined?attachmentTurn(body.attachment,message):null;
+ if(body?.attachment!==undefined&&(!turn||mode!=="chat"))return reply({error:"Invalid attachment. Choose a smaller photo or UTF-8 text up to 8 KB."},400);
+ if(turn&&turn.history.length>4000)return reply({error:"Shorten the caption to 3950 characters"},400);
+ if((mode==="chat"&&!message&&!turn)||message.length>4000)return reply({error:"Message must be 1–4000 characters"},400);
  const apiKey=Deno.env.get("DEEPSEEK_API_KEY");if(!apiKey)return reply({error:"DeepSeek is not configured"},503);
  const [comfortRefresh,situationResult]=await Promise.all([
   db.rpc("kae_refresh_comfort"),
@@ -76,14 +81,15 @@ Deno.serve(async(req)=>{
    +"\n\n"+beeGuidance+"\n\n"+temporalGuidance+"\n\nRecent task activity covers the last rolling 48 elapsed hours, includes current statuses, update and completion times, and completion notes. A reopened task is open, not completed. This context is not a command to report tasks and is not necessarily exhaustive when partial; do not imply a complete activity history."+"\n\nRecent conversation messages may carry compact [MM/DD HH:MM] timestamps in America/New_York. These are internal historical markers, not dialogue to quote. Past entries may be hours or days old. Dawn and you live ordinary, continuing lives between these occasional conversations; neither of you is frozen in the last scene, waiting for attention, or abandoned by a normal gap. Previous exchanges are memories, not proof that an activity, request, or conversation is still underway. A wish or unfinished conversation does not become Dawn's obligation. If Dawn explicitly resumes an older topic, follow her lead; otherwise engage this visit on its own terms. You may refer playfully to earlier events without claiming that unmentioned offscreen events definitely occurred. Do not guilt her for gaps. Prioritize her latest message. Do not reproduce timestamps or internal metadata in your reply unless Dawn directly requests the time."
    +"\n\nA glimpse of the estate today:\n"+estateGlimpse},
    ...historyMessages,
-   {role:"user",content:mode==="chat"?message:mode==="gift"?"Dawn has just given you "+giftItem.item.name+" as a gift for your hoard. You now own "+giftItem.quantity+". React however you wish.":initiative}];
- const upstream=await fetch("https://api.deepseek.com/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:"deepseek-chat",messages,max_tokens:1600,temperature:0.9}),signal:AbortSignal.timeout(25000)}).catch(()=>null);
+   {role:"user",content:mode==="chat"?(turn?.content??message):mode==="gift"?"Dawn has just given you "+giftItem.item.name+" as a gift for your hoard. You now own "+giftItem.quantity+". React however you wish.":initiative}];
+ if(turn)messages[0].content+=turn.guidance;
+ const upstream=await fetch("https://api.deepseek.com/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({...(turn?.options??{model:"deepseek-chat"}),messages,max_tokens:1600,temperature:0.9}),signal:AbortSignal.timeout(25000)}).catch(()=>null);
  if(!upstream)return reply({error:"Kae is unavailable right now"},502);
  if(!upstream.ok)return reply({error:"DeepSeek request failed",status:upstream.status},502);
  const result=await upstream.json().catch(()=>null);
  const answer=result?.choices?.[0]?.message?.content?.trim();
  if(!answer)return reply({error:"No reply returned"},502);
- const entries=mode==="chat"?[{role:"user",source:"user",content:message},{role:"mochi",source:"deepseek",content:answer.slice(0,4000)}]:[{role:"mochi",source:"deepseek",content:answer.slice(0,4000)}];
+ const entries=mode==="chat"?[{role:"user",source:"user",content:turn?.history??message},{role:"mochi",source:"deepseek",content:answer.slice(0,4000)}]:[{role:"mochi",source:"deepseek",content:answer.slice(0,4000)}];
  const {error:saveError}=await db.from("mochi_messages").insert(entries);
  if(saveError)return reply({error:"Reply generated but conversation could not be saved"},500);
  return reply({reply:answer.slice(0,4000)});

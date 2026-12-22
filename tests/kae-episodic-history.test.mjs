@@ -95,7 +95,7 @@ test('deployed episodic policy remains distinct from persistent memory and curre
  assert.match(source,/A wish or unfinished conversation does not become Dawn's obligation/);
  assert.match(source,/const memoryGuidance=curatedMemory/);
  assert.match(source,/Dawn's current words and explicit corrections take precedence/);
- assert.match(source,/role:"user",content:mode==="chat"\?message/);
+ assert.match(source,/role:"user",content:mode==="chat"\?\(turn\?\.content\?\?message\)/);
  assert.match(source,/\.from\("mochi_messages"\)\.insert\(entries\)/);
  assert.match(source,/db\.auth\.getUser\(token\)/);
 });
