@@ -8,7 +8,7 @@ const source=readFileSync(new URL('../js/kae-chat.js',import.meta.url),'utf8');
 
 test('Kae chat is one native module, integrated without duplicate inline controllers',()=>{
  assert.match(html,/import \{createKaeChatUI\} from '\.\/js\/kae-chat\.js';/);
- assert.match(html,/const \{loadChat,kaeInitiate,isBusy:isChatBusy\}=createKaeChatUI\(/);
+ assert.match(html,/const \{loadChat,kaeInitiate,clearAttachment,isBusy:isChatBusy\}=createKaeChatUI\(/);
  assert.match(html,/if\(treasuryBusy\|\|isChatBusy\(\)\)/,'Shared chat-busy guard survives Treasury refactor');
  assert.match(html,/await kaeInitiate\('gift',item\.id\)/);
  assert.match(html,/if\(!chatLoaded\)\{chatLoaded=true;void loadChat\(\)\}/);
@@ -17,7 +17,7 @@ test('Kae chat is one native module, integrated without duplicate inline control
  assert.doesNotMatch(html,/async function copyChatMessage\(/);
  assert.doesNotMatch(html,/\blet chatBusy=false\b/);
  assert.match(source,/export function createKaeChatUI/);
- assert.match(source,/return \{loadChat,kaeInitiate,isBusy:\(\)=>chatBusy\}/);
+ assert.match(source,/return \{loadChat,kaeInitiate,clearAttachment,isBusy:\(\)=>chatBusy\}/);
 });
 test('safe Markdown and copy behavior remain text-node based, never HTML injection',()=>{
  assert.match(source,/document\.createTextNode\(text\)/);
@@ -35,6 +35,7 @@ test('safe Markdown and copy behavior remain text-node based, never HTML injecti
 });
 test('controller preserves one pending request and does not let a tap into chat or double-submit a gift',async()=>{
  const elements={
+  "chat-add":{},"chat-remove":{},"chat-file":{},
   'chattext':{value:'',style:{},scrollHeight:20,addEventListener(){}},
   'chat':{onsubmit:null,querySelector(){return {disabled:false,textContent:'Send'}},requestSubmit(){}},
   'kaetap':{disabled:false,onclick:null},
