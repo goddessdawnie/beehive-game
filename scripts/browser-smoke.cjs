@@ -763,6 +763,80 @@ assert.deepEqual(newDeck.claimed,lastUnseen.claimed,'New deck must preserve achi
 
 
 await page.locator('#back-kaedoku').click();
+// The Mosaic prototype uses the real registered Play panel, board and tray.
+await page.locator('#open-mosaic').click();
+const mosaicCells=page.locator('#mosaic-grid .mosaic-cell');
+const mosaicBoard=()=>mosaicCells.evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.color)));
+const mosaicCell=i=>mosaicCells.nth(i);
+assert.equal(await mosaicCells.count(),704);
+const initialMosaic=await mosaicBoard();
+const mosaicMove=await page.evaluate(async()=>{
+ const {kaeMosaic:art}=await import('./js/mosaic-art.js');
+ const {move}=await import('./js/mosaic.js');
+ const board=[...document.querySelectorAll('#mosaic-grid .mosaic-cell')].map(n=>Number(n.dataset.color));
+ const index=board.findIndex((_,i)=>(move(art,board,i)?.count||0)>1);
+ const result=move(art,board,index);
+ const destination=art.target.findIndex((color,i)=>color===result.selected&&result.board[i]!==color);
+ return {index,destination,lift:result.board,placed:move(art,result.board,destination,result.selected).board};
+});
+const claimCallsBeforeMosaic=await page.evaluate(()=>window.rpcCalls.filter(name=>name.startsWith('claim_')).length);
+assert.ok(await page.locator('#mosaic-viewport').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Mosaic fits narrow and desktop viewports');
+const mosaicTap=async locator=>{
+ if(viewport.width>=500){await locator.click();return;}
+ await locator.scrollIntoViewIfNeeded();
+ const cdp=await ctx.newCDPSession(page),box=await locator.boundingBox();
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await cdp.detach();
+};
+await mosaicTap(mosaicCell(mosaicMove.index));
+assert.deepEqual(await mosaicBoard(),mosaicMove.lift,'A touch lifts a matching group in one move');
+assert.equal(await mosaicCell(mosaicMove.destination).getAttribute('data-destination'),'true');
+await mosaicTap(mosaicCell(mosaicMove.destination));
+assert.deepEqual(await mosaicBoard(),mosaicMove.placed,'Tap matching destination to place a group');
+assert.equal(await page.evaluate(()=>window.rpcCalls.filter(name=>name.startsWith('claim_')).length),claimCallsBeforeMosaic,'Mosaic does not claim rewards');
+await page.locator('#mosaic-undo').click();assert.deepEqual(await mosaicBoard(),mosaicMove.lift);
+await page.locator('#mosaic-zoom').click();
+assert.equal(await page.locator('#mosaic-viewport').evaluate(n=>n.scrollWidth>n.clientWidth),true);
+assert.equal(await page.locator('#mosaic-viewport').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),true);
+await page.locator('#mosaic-zoom').click();
+await page.locator('#mosaic-groups').click();assert.match(await page.locator('#mosaic-groups').innerText(),/Single/);
+const singleIndex=await mosaicCells.evaluateAll(nodes=>nodes.findIndex(n=>n.dataset.state==='loose'));
+await mosaicTap(mosaicCell(singleIndex));
+const singleBoard=await mosaicBoard();
+assert.equal(singleBoard.filter((v,i)=>v!==mosaicMove.lift[i]).length,1);
+await page.locator('#mosaic-undo').click();assert.deepEqual(await mosaicBoard(),mosaicMove.lift);
+await page.locator('#mosaic-groups').click();
+await page.locator('#back-mosaic').click();await page.locator('#open-mosaic').click();
+assert.deepEqual(await mosaicBoard(),mosaicMove.lift);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();
+await page.locator('#tab-play').click();await page.locator('#open-mosaic').click();
+assert.deepEqual(await mosaicBoard(),mosaicMove.lift,'Board and tray survive a reload');
+assert.equal(await page.locator('#mosaic-undo').isEnabled(),true);
+await page.locator('#mosaic-restart').click();assert.deepEqual(await mosaicBoard(),initialMosaic,'Restart retains the original scramble');
+await page.locator('#mosaic-undo').click();assert.deepEqual(await mosaicBoard(),mosaicMove.lift,'Undo restores the pre-restart board');
+for(const theme of ['light','dark']){
+ await page.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
+ const cell=mosaicCells.first();
+ assert.ok(await cell.evaluate(node=>getComputedStyle(node).backgroundColor!=='rgb(248, 217, 120)'),'Artwork must not inherit generic button color');
+ if(process.env.BEE_SCREENSHOT_DIR){fs.mkdirSync(process.env.BEE_SCREENSHOT_DIR,{recursive:true});await page.locator('#play-mosaic').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'mosaic-'+viewport.width+'-'+theme+'.png')});}
+}
+await page.evaluate(()=>{document.documentElement.dataset.theme='light';});
+const finishColor=await page.evaluate(async()=>{
+ const {kaeMosaic:art}=await import('./js/mosaic-art.js');
+ const key=Object.keys(localStorage).find(k=>k.startsWith('beehive.mosaic.v1.'));
+ const saved=JSON.parse(localStorage.getItem(key));saved.board=art.target.slice();saved.board[0]=-1;saved.undo=[];
+ localStorage.setItem(key,JSON.stringify(saved));return art.target[0];
+});
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();
+await page.locator('#tab-play').click();await page.locator('#open-mosaic').click();
+assert.equal(await mosaicCell(0).getAttribute('data-state'),'empty');
+await page.locator('#mosaic-tray [data-color="'+finishColor+'"]').click();
+await mosaicTap(mosaicCell(0));
+assert.match(await page.locator('#mosaic-progress').innerText(),/Kae restored/);
+assert.equal(await page.locator('#mosaic-grid [data-state="loose"]').count(),0);
+assert.deepEqual(await page.evaluate(()=>window.rpcCalls.filter(name=>name.startsWith('claim_'))),[]);
+await page.locator('#back-mosaic').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.getByRole('button',{name:'Cancel Tea'}).waitFor();
