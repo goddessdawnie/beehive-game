@@ -694,12 +694,48 @@ const beforeHints=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(
 await page.locator('#kaedoku-hint').click();const hint1=await page.locator('#kaedoku-hint-text').innerText();assert.ok(hint1.length);
 await page.locator('#kaedoku-hint').click();assert.ok((await page.locator('#kaedoku-hint-text').innerText()).length>hint1.length);
 assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark)),beforeHints,'Hints must never change marks');
+// Hypothesis mode has its own undo history, keeps changed/erased marks visible,
+// and preserves the checkpoint when leaving and returning to the puzzle.
+await kCell(0).click();
+await page.locator('#kaedoku-try').click();
+assert.equal(await page.locator('#kaedoku-undo').isDisabled(),true);
+await kCell(0).click();await kCell(0).click();await kCell(1).click();
+assert.equal(await kCell(0).getAttribute('data-mark'),'0');
+assert.equal(await kCell(0).getAttribute('data-provisional'),'true');
+assert.equal(await kCell(1).getAttribute('data-provisional'),'true');
+assert.equal(await kCell(2).getAttribute('data-provisional'),null);
+await page.locator('#kaedoku-undo').click();
+assert.equal(await kCell(1).getAttribute('data-provisional'),null);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();
+await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
+assert.equal(await kCell(0).getAttribute('data-provisional'),'true');
+await page.locator('#kaedoku-discard').click();
+assert.equal(await kCell(0).getAttribute('data-mark'),'1');
+assert.equal(await page.locator('#kaedoku-grid [data-provisional]').count(),0);
+await page.locator('#kaedoku-undo').click();
+assert.equal(await kCell(0).getAttribute('data-mark'),'0');
+await page.locator('#kaedoku-try').click();
+await kCell(0).click();await kCell(1).click();
+await page.locator('#kaedoku-keep').click();
+assert.equal(await page.locator('#kaedoku-grid [data-provisional]').count(),0);
+assert.equal(await kCell(0).getAttribute('data-mark'),'1');
+await page.locator('#kaedoku-undo').click();
+assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 const actualSolution=await page.evaluate(async()=>{const {solve}=await import('./js/kaedoku.js');const regions=[...document.querySelectorAll('#kaedoku-grid .kaedoku-cell')].map(n=>Number(n.dataset.region));return solve(9,regions)[0];});
+await page.locator('#kaedoku-try').click();
 for(const i of actualSolution){await kCell(i).click();await kCell(i).click();}
+assert.match(await page.locator('#kaedoku-progress').innerText(),/This possibility solves/);
+assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),0,'Provisional solutions do not award coins');
+await page.locator('#kaedoku-discard').click();
+assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
+await page.locator('#kaedoku-try').click();
+for(const i of actualSolution){await kCell(i).click();await kCell(i).click();}
+await page.locator('#kaedoku-keep').click();
 await page.waitForFunction(()=>document.querySelector('#kaedoku-reward').textContent.includes('2 🪙'));
 assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
 assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1);
-await page.locator('#kaedoku-undo').click();await kCell(actualSolution.at(-1)).click();
+await page.locator('#kaedoku-undo').click();
+for(const i of actualSolution){await kCell(i).click();await kCell(i).click();}
 assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Re-solving does not duplicate the achievement');
 await page.locator('#kaedoku-reset').click();assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-undo').click();assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
