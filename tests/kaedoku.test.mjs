@@ -52,15 +52,50 @@ test('every puzzle grade is reproducible and all sizes include all four tiers',(
   for(const tier of ['easy','medium','hard','fiendish'])assert.ok(puzzleGrades[n].includes(tier));
  }
 });
-test('mixed selection is weighted, concealed and avoids previously seen puzzles',()=>{
- const grades=['easy','medium','hard','fiendish'];
- for(const [draw,index] of [[0,0],[.41,1],[.8,2],[.98,3]])assert.equal(choosePuzzle(grades,[],()=>draw).index,index);
- assert.equal(choosePuzzle(grades,[0,1,2],()=>.98).index,3);
- assert.equal(choosePuzzle(['easy','easy','hard'],[0],()=>0).index,1);
- assert.equal(choosePuzzle(['easy','easy','hard'],[0,1],()=>0).reset,true);
- assert.equal(choosePuzzle(['easy','easy','hard'],[0,1],()=>0).index,0);
- assert.equal(choosePuzzle(grades,[0,1,2,3],()=>0).tier,'easy','rare tiers do not become mandatory as pools exhaust');
- assert.deepEqual(grades.map(rewardCoins),[0,0,2,5]);
+test('the whole size-specific deck is exhausted before any repeat, preserving the intended mix',()=>{
+ const tiers=['easy','medium','hard','fiendish'];
+ for(const n of sizes){
+  const grades=puzzleGrades[n],target=n===9?320:160;
+  assert.equal(grades.length,target);
+  assert.deepEqual(tiers.map(t=>grades.filter(g=>g===t).length),[.4,.35,.2,.05].map(w=>target*w));
+  for(const [draw,tier] of [[0,'easy'],[.41,'medium'],[.8,'hard'],[.98,'fiendish']])assert.equal(choosePuzzle(grades,[],()=>draw).tier,tier);
+  let seen=[];
+  for(let cycle=0;cycle<3;cycle++){
+   for(let i=0;i<grades.length;i++){
+    const previous=seen.at(-1),draw=choosePuzzle(grades,seen,()=>0);
+    assert.equal(draw.reset,cycle>0&&i===0);
+    if(draw.reset){assert.notEqual(draw.index,previous,'No immediate repeat at a deck boundary');seen=[];}
+    assert.ok(!seen.includes(draw.index),'No repeats within a cycle');seen.push(draw.index);
+   }
+   assert.equal(seen.length,grades.length);
+  }
+  const almost=grades.flatMap((t,i)=>t==='fiendish'?[]:[i]);
+  assert.equal(choosePuzzle(grades,almost,()=>0).tier,'fiendish','Exhausted easy and medium pools cannot repeat before unseen rare cards');
+ }
+ assert.equal(choosePuzzle(['easy','easy','hard'],[0,1],()=>0).index,2);
+ assert.equal(choosePuzzle(['easy','easy','hard'],[0,1],()=>0).reset,false);
+ assert.deepEqual(tiers.map(rewardCoins),[0,0,2,5]);
+});
+test('new layouts differ from earlier boards even after color relabeling, rotation or reflection',()=>{
+ const originals={5:77,7:77,9:82},minDistance={5:4,7:7,9:12};
+ for(const n of sizes){
+  const cells=Array.from({length:n*n},(_,i)=>i);
+  const edges=cells.flatMap(i=>[i%n<n-1?[i,i+1]:null,i+n<n*n?[i,i+n]:null].filter(Boolean));
+  const transforms=Array.from({length:8},(_,k)=>cells.map(i=>{
+   let r=Math.floor(i/n),c=i%n;if(k>=4)c=n-1-c;
+   for(let a=0;a<k%4;a++)[r,c]=[c,n-1-r];return r*n+c;
+  }));
+  const signature=(layout,map)=>edges.map(([a,b])=>layout[map[a]]===layout[map[b]]?'0':'1').join('');
+  const prior=[],solutions=new Set();
+  for(let i=0;i<puzzleBank[n].length;i++){
+   const layout=puzzleBank[n][i],sig=signature(layout,cells),sol=solve(n,[...layout].map(Number))[0].join(',');
+   if(i>=originals[n]){
+    for(const v of prior){let d=0;for(let j=0;j<sig.length&&d<minDistance[n];j++)d+=sig[j]!==v[j];assert.ok(d>=minDistance[n],n+':'+i+' too similar to an earlier board');}
+    if(n>=7)assert.ok(!solutions.has(sol),n+':'+i+' reused a prior dragon solution');
+   }
+   solutions.add(sol);prior.push(...transforms.map(m=>signature(layout,m)));
+  }
+ }
 });
 test('hints are progressively specific, localize errors and do not mutate marks',()=>{
  const n=9,regions=[...puzzleBank[n][0]].map(Number),marks=Array(n*n).fill(0);
@@ -73,9 +108,9 @@ test('hints are progressively specific, localize errors and do not mutate marks'
 
 test('the server achievement catalog exactly matches all rewarded puzzle IDs and solutions',()=>{
  const dir=new URL('../supabase/migrations/',import.meta.url);
- const migration=readdirSync(dir).find(x=>x.endsWith('_kaedoku_achievements.sql'));
- const text=readFileSync(new URL(migration,dir),'utf8');
+ const migrations=readdirSync(dir).filter(x=>/_kaedoku_(achievements|deck_expansion)\.sql$/.test(x));
+ const text=migrations.map(m=>readFileSync(new URL(m,dir),'utf8')).join('\n');
  const rows=[...text.matchAll(/\('([0-9]+:[0-9]+)',ARRAY\[([0-9,]+)\],([25])\)/g)].map(m=>[m[1],m[2].split(',').map(Number),Number(m[3])]);
  const expected=sizes.flatMap(n=>puzzleBank[n].flatMap((layout,i)=>rewardCoins(puzzleGrades[n][i])?[[n+':'+i,solve(n,[...layout].map(Number))[0],rewardCoins(puzzleGrades[n][i])]]:[]));
- assert.deepEqual(rows,expected);
+ assert.deepEqual(rows.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})),expected.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})));
 });
