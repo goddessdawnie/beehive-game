@@ -49,6 +49,22 @@ try{
  for(let i=0;i<3;i++)clients.push(await connect(url.toString()));
  const [a,b,observer]=clients;
  await initializeFixture({exec:s=>a.query(s),query:(s,p)=>a.query(s,p)},owner,other,{createRoles:false});
+ // Expansion is append-only, and the existing authenticated reward RPC can
+ // award newly catalogued hard/fiendish solutions exactly once.
+ assert.deepEqual((await a.query('select coins,count(*)::int n from bee.kaedoku_reward_catalog group by coins order by coins')).rows,[{coins:2,n:128},{coins:5,n:32}]);
+ const newRewards=(await a.query("select distinct on (coins) puzzle_id,solution,coins from bee.kaedoku_reward_catalog where split_part(puzzle_id,':',2)::int >= case split_part(puzzle_id,':',1) when '9' then 82 else 77 end order by coins,puzzle_id")).rows;
+ assert.equal(newRewards.length,2);
+ await a.query('begin');
+ await a.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+ await a.query('set local role authenticated');
+ for(const row of newRewards){
+  const claim=()=>a.query('select public.claim_kaedoku_achievement($1,$2::int[]) receipt',[row.puzzle_id,row.solution]).then(r=>r.rows[0].receipt);
+  assert.deepEqual(await claim(),{coins:row.coins,awarded:true});
+  assert.deepEqual(await claim(),{coins:row.coins,awarded:false});
+ }
+ await a.query('rollback');
+ console.log('PASS expanded Kaedoku catalog and authenticated one-time reward claims');
+
 
  // Scheduled dings reuse the bell worker without touching tasks, coins or Kae.
  const jan31='2027-01-31T17:00:00Z',monthDay=31;

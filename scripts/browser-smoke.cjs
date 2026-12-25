@@ -740,6 +740,27 @@ assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Re-solving 
 await page.locator('#kaedoku-reset').click();assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-undo').click();assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
 assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Resetting a completed board cannot duplicate the award');
+// Resume a nearly exhausted saved deck. The last unseen board must be drawn
+// regardless of grade, then the next draw must open a new deck without an immediate repeat.
+const lastUnseen=await page.evaluate(async()=>{
+ const {puzzleBank,puzzleGrades}=await import('./js/kaedoku-puzzles.js');
+ const key=Object.keys(localStorage).find(k=>k.startsWith('beehive.kaedoku.v1.')&&k.endsWith('.meta'));
+ const meta=JSON.parse(localStorage.getItem(key)),s=JSON.parse(localStorage.getItem(key.slice(0,-5)));
+ const index=puzzleGrades[9].findIndex((g,i)=>g==='easy'&&i!==s.index);
+ meta.seen[9]=puzzleBank[9].map((_,i)=>i).filter(i=>i!==index);
+ localStorage.setItem(key,JSON.stringify(meta));
+ return {key,index,layout:puzzleBank[9][index],claimed:meta.claimed};
+});
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();
+await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
+await page.locator('#kaedoku-new').click();
+assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.region).join('')),lastUnseen.layout);
+await page.locator('#kaedoku-new').click();
+const newDeck=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),lastUnseen.key);
+assert.equal(newDeck.seen[9].length,1);
+assert.notEqual(newDeck.seen[9][0],lastUnseen.index);
+assert.deepEqual(newDeck.claimed,lastUnseen.claimed,'New deck must preserve achievement receipts');
+
 
 await page.locator('#back-kaedoku').click();
 await page.locator('#tab-timer').click();
