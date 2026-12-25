@@ -614,12 +614,49 @@ assert.equal(await page.locator('#play-kaedoku').isVisible(),true);
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),49);
 const kaedokuCell=page.locator('#kaedoku-grid [data-cell="0"]');
 await kaedokuCell.click();assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
-await page.locator('#kaedoku-mode-dragon').click();await kaedokuCell.click();
-assert.equal(await kaedokuCell.getAttribute('data-mark'),'2');
+await kaedokuCell.click();assert.equal(await kaedokuCell.getAttribute('data-mark'),'2');
+await kaedokuCell.click();assert.equal(await kaedokuCell.getAttribute('data-mark'),'0');
+await page.locator('#kaedoku-undo').click();assert.equal(await kaedokuCell.getAttribute('data-mark'),'2');
 await page.locator('#kaedoku-undo').click();assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
+// A fast stroke should fill all traversed empty cells, preserve dragons and undo as a unit.
+const kCell=i=>page.locator('#kaedoku-grid [data-cell="'+i+'"]');
+await kCell(2).click();await kCell(2).click();
+const startBox=await kCell(0).boundingBox(),endBox=await kCell(5).boundingBox();
+await page.mouse.move(startBox.x+startBox.width/2,startBox.y+startBox.height/2);
+await page.mouse.down();
+await page.mouse.move(endBox.x+endBox.width/2,endBox.y+endBox.height/2);
+await page.mouse.up();
+for(const i of [0,1,3,4,5])assert.equal(await kCell(i).getAttribute('data-mark'),'1');
+assert.equal(await kCell(2).getAttribute('data-mark'),'2');
+await page.locator('#kaedoku-undo').click();
+for(const i of [1,3,4,5])assert.equal(await kCell(i).getAttribute('data-mark'),'0');
+assert.equal(await kCell(2).getAttribute('data-mark'),'2');
+await page.locator('#kaedoku-undo').click();await page.locator('#kaedoku-undo').click();
+assert.equal(await kCell(2).getAttribute('data-mark'),'0');
+// Real Chromium touch input in the narrow fixture, including tap cycles and drag.
+if(viewport.width<500){
+ const cdp=await ctx.newCDPSession(page);
+ const point=async i=>{const b=await kCell(i).boundingBox();return {x:b.x+b.width/2,y:b.y+b.height/2};};
+ const touch=async(type,p)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:p?[p]:[]});
+ for(const mark of ['1','2','0']){
+  await touch('touchStart',await point(7));await touch('touchEnd');
+  assert.equal(await kCell(7).getAttribute('data-mark'),mark);
+ }
+ await touch('touchStart',await point(7));await touch('touchMove',await point(11));await touch('touchEnd');
+ for(let i=7;i<=11;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'1');
+ await page.locator('#kaedoku-undo').click();
+ for(let i=7;i<=11;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'0');
+ // Restore the history as well as the visible board before testing resume/new puzzle.
+ for(let i=0;i<3;i++)await page.locator('#kaedoku-undo').click();
+ assert.equal(await kCell(7).getAttribute('data-mark'),'0');
+ await cdp.detach();
+}
+await kCell(6).focus();await page.keyboard.press('Space');assert.equal(await kCell(6).getAttribute('data-mark'),'1');
+await page.locator('#kaedoku-undo').click();
 await page.locator('#back-kaedoku').click();await page.locator('#open-kaedoku').click();
 assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
 await page.locator('#kaedoku-undo').click();
+assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-size').selectOption('9');await page.locator('#kaedoku-new').click();
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),81);
 assert.ok(await page.locator('#kaedoku-grid').evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),'Kaedoku must not overflow the viewport');
