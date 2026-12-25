@@ -157,15 +157,18 @@ export function hintFor(n,regions,marks){
 }
 
 export const rewardCoins=tier=>tier==='fiendish'?5:tier==='hard'?2:0;
-// Secret mixed distribution. Exclude already seen boards while any remain.
+// Secret mixed distribution. Exhaust each difficulty's pool independently so
+// rare tiers stay rare even after the easy pool has been played through.
 export function choosePuzzle(grades,seen,random=Math.random){
- const all=grades.map((_,i)=>i),unseen=all.filter(i=>!seen.includes(i));
- const available=unseen.length?unseen:all;
  const weights={easy:40,medium:35,hard:20,fiendish:5};
- const tiers=Object.keys(weights).filter(t=>available.some(i=>grades[i]===t));
+ const tiers=Object.keys(weights).filter(t=>grades.includes(t));
  const total=tiers.reduce((s,t)=>s+weights[t],0);
  let draw=random()*total,tier=tiers.at(-1);
  for(const t of tiers){draw-=weights[t];if(draw<0){tier=t;break;}}
- const choices=available.filter(i=>grades[i]===tier);
- return {index:choices[Math.min(choices.length-1,Math.floor(random()*choices.length))],reset:!unseen.length};
+ const pool=grades.flatMap((t,i)=>t===tier?[i]:[]);
+ const unseen=pool.filter(i=>!seen.includes(i));
+ const reset=!unseen.length;
+ const recent=seen.at(-1);
+ const choices=unseen.length?unseen:pool.length>1?pool.filter(i=>i!==recent):pool;
+ return {index:choices[Math.min(choices.length-1,Math.floor(random()*choices.length))],reset,tier};
 }

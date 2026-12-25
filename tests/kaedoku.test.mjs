@@ -55,8 +55,11 @@ test('every puzzle grade is reproducible and all sizes include all four tiers',(
 test('mixed selection is weighted, concealed and avoids previously seen puzzles',()=>{
  const grades=['easy','medium','hard','fiendish'];
  for(const [draw,index] of [[0,0],[.41,1],[.8,2],[.98,3]])assert.equal(choosePuzzle(grades,[],()=>draw).index,index);
- assert.equal(choosePuzzle(grades,[0,1,2],()=>0).index,3);
- assert.equal(choosePuzzle(grades,[0,1,2,3],()=>0).reset,true);
+ assert.equal(choosePuzzle(grades,[0,1,2],()=>.98).index,3);
+ assert.equal(choosePuzzle(['easy','easy','hard'],[0],()=>0).index,1);
+ assert.equal(choosePuzzle(['easy','easy','hard'],[0,1],()=>0).reset,true);
+ assert.equal(choosePuzzle(['easy','easy','hard'],[0,1],()=>0).index,0);
+ assert.equal(choosePuzzle(grades,[0,1,2,3],()=>0).tier,'easy','rare tiers do not become mandatory as pools exhaust');
  assert.deepEqual(grades.map(rewardCoins),[0,0,2,5]);
 });
 test('hints are progressively specific, localize errors and do not mutate marks',()=>{

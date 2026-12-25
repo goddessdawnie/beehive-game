@@ -40,8 +40,8 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     if(!sizes.includes(n))return;
     finishGesture();resetHint();
     const seen=Array.isArray(meta.seen[n])?meta.seen[n]:[];
-    const {index,reset}=choosePuzzle(puzzleGrades[n],seen,random);
-    if(reset)meta.seen[n]=[];
+    const {index,reset,tier}=choosePuzzle(puzzleGrades[n],seen,random);
+    if(reset)meta.seen[n]=seen.filter(i=>puzzleGrades[n][i]!==tier);
     state={n,index,marks:Array(n*n).fill(0)};
     rememberSeen();undo=[];save();paint();void drainRewards();
   }
