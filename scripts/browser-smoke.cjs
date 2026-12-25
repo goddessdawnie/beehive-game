@@ -621,13 +621,21 @@ await page.locator('#kaedoku-undo').click();assert.equal(await kaedokuCell.getAt
 // A fast stroke should fill all traversed empty cells, preserve dragons and undo as a unit.
 const kCell=i=>page.locator('#kaedoku-grid [data-cell="'+i+'"]');
 await kCell(2).click();await kCell(2).click();
-const startBox=await kCell(0).boundingBox(),endBox=await kCell(5).boundingBox();
+const startBox=await kCell(1).boundingBox(),endBox=await kCell(5).boundingBox();
 await page.mouse.move(startBox.x+startBox.width/2,startBox.y+startBox.height/2);
 await page.mouse.down();
 await page.mouse.move(endBox.x+endBox.width/2,endBox.y+endBox.height/2);
 await page.mouse.up();
 for(const i of [0,1,3,4,5])assert.equal(await kCell(i).getAttribute('data-mark'),'1');
 assert.equal(await kCell(2).getAttribute('data-mark'),'2');
+// Start on an X to erase an entire stroke, including crossed Xs but not dragons.
+const eraseStart=await kCell(0).boundingBox(),eraseEnd=await kCell(6).boundingBox();
+await page.mouse.move(eraseStart.x+eraseStart.width/2,eraseStart.y+eraseStart.height/2);
+await page.mouse.down();await page.mouse.move(eraseEnd.x+eraseEnd.width/2,eraseEnd.y+eraseEnd.height/2);await page.mouse.up();
+for(const i of [0,1,3,4,5,6])assert.equal(await kCell(i).getAttribute('data-mark'),'0');
+assert.equal(await kCell(2).getAttribute('data-mark'),'2');
+await page.locator('#kaedoku-undo').click();
+for(const i of [0,1,3,4,5])assert.equal(await kCell(i).getAttribute('data-mark'),'1');
 await page.locator('#kaedoku-undo').click();
 for(const i of [1,3,4,5])assert.equal(await kCell(i).getAttribute('data-mark'),'0');
 assert.equal(await kCell(2).getAttribute('data-mark'),'2');
@@ -644,6 +652,10 @@ if(viewport.width<500){
  }
  await touch('touchStart',await point(7));await touch('touchMove',await point(11));await touch('touchEnd');
  for(let i=7;i<=11;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'1');
+ await touch('touchStart',await point(7));await touch('touchMove',await point(12));await touch('touchEnd');
+ for(let i=7;i<=12;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'0');
+ await page.locator('#kaedoku-undo').click();
+ for(let i=7;i<=11;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'1');
  await page.locator('#kaedoku-undo').click();
  for(let i=7;i<=11;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'0');
  // Restore the history as well as the visible board before testing resume/new puzzle.
@@ -655,14 +667,28 @@ await kCell(6).focus();await page.keyboard.press('Space');assert.equal(await kCe
 await page.locator('#kaedoku-undo').click();
 await page.locator('#back-kaedoku').click();await page.locator('#open-kaedoku').click();
 assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
+const layoutBeforeReset=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.region));
+const gradeBeforeReset=await page.locator('#kaedoku-difficulty').innerText();
+await kCell(2).click();await kCell(2).click();
+const marksBeforeReset=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark));
+await page.locator('#kaedoku-reset').click();
+assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
+assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.region)),layoutBeforeReset,'Reset must preserve puzzle');
+assert.equal(await page.locator('#kaedoku-difficulty').innerText(),gradeBeforeReset);
+assert.equal(await page.locator('#kaedoku-reset').isDisabled(),true);
+await page.locator('#back-kaedoku').click();await page.locator('#open-kaedoku').click();
+assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-undo').click();
+assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark)),marksBeforeReset,'Undo restores entire reset');
+await page.locator('#kaedoku-undo').click();await page.locator('#kaedoku-undo').click();await page.locator('#kaedoku-undo').click();
 assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-size').selectOption('9');
-// Deterministically choose the hard band without exposing difficulty to the player.
+// Deterministically choose the hard band and check the visible grade.
 await page.evaluate(()=>{window.originalKaeRandom=Math.random;Math.random=()=>0.8;});
 await page.locator('#kaedoku-new').click();
 await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),81);
+assert.equal(await page.locator('#kaedoku-difficulty').innerText(),'Difficulty: Hard');
 assert.ok(await page.locator('#kaedoku-grid').evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),'Kaedoku must not overflow the viewport');
 const beforeHints=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark));
 await page.locator('#kaedoku-hint').click();const hint1=await page.locator('#kaedoku-hint-text').innerText();assert.ok(hint1.length);
@@ -675,6 +701,9 @@ assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons se
 assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1);
 await page.locator('#kaedoku-undo').click();await kCell(actualSolution.at(-1)).click();
 assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Re-solving does not duplicate the achievement');
+await page.locator('#kaedoku-reset').click();assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
+await page.locator('#kaedoku-undo').click();assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
+assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Resetting a completed board cannot duplicate the award');
 
 await page.locator('#back-kaedoku').click();
 await page.locator('#tab-timer').click();
