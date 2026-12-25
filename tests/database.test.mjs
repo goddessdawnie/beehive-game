@@ -301,3 +301,28 @@ test('Wordle keeps one date and answer per owner; an older upload cannot overwri
   await assert.rejects(save('2020-01-02','TRIBE'),/permission denied/);
  } finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
 });
+
+test('Kaedoku rewards validate server catalog, require auth, replay safely and never use the Play allowance',async()=>{
+ const id='9:3',correct=[6,12,19,35,36,47,58,70,77],fiendish='9:56',fiendishSolution=[6,12,19,35,38,45,58,70,77];
+ const count=async()=>Number((await q("select count(*) from public.reward_ledger where owner_id=$1 and reason like 'kaedoku_achievement:%'",[owner]))[0].count);
+ const before=await count();
+ const claim=(id,solution)=>q('select public.claim_kaedoku_achievement($1,$2) value',[id,solution]).then(r=>r[0].value);
+ await db.exec('set role anon');
+ await assert.rejects(claim(id,correct),/permission denied/);
+ await db.exec('reset role');
+ await db.exec('set role authenticated');
+ await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+ try{
+  const budget=(await q('select public.play_claims_today() v'))[0].v;
+  await assert.rejects(claim(id,[0]),/Not a valid achievement solution/);
+  await assert.rejects(claim('9:999999',correct),/Not a valid achievement solution/);
+  assert.deepEqual(await claim(id,correct),{coins:2,awarded:true});
+  assert.deepEqual(await claim(id,correct),{coins:2,awarded:false});
+  assert.deepEqual(await claim(fiendish,fiendishSolution),{coins:5,awarded:true});
+  assert.equal((await q('select public.play_claims_today() v'))[0].v,budget);
+  await assert.rejects(q('select * from bee.kaedoku_reward_receipts'),/permission denied/);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+  assert.deepEqual(await claim(id,correct),{coins:2,awarded:true},'each owner has their own receipt');
+ }finally{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
+ assert.equal(await count(),before+2);
+});
