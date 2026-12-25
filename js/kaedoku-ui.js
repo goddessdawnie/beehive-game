@@ -109,10 +109,14 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     const cell=document.elementFromPoint(x,y)?.closest('.kaedoku-cell');
     return cell&&grid.contains(cell)?Number(cell.dataset.cell):null;
   }
-  function markCross(index){
-    if(index===null||state.marks[index]!==0)return false;
+  function swipeMark(index){
+    if(index===null)return false;
+    // A stroke that starts on an X erases Xs; all other strokes add Xs.
+    // Fix the mode at pointerdown so crossing an X never reverses a stroke.
+    const from=gesture.erase?1:0,to=gesture.erase?0:1;
+    if(state.marks[index]!==from)return false;
     if(!gesture.changed){remember(state.marks);gesture.changed=true;}
-    state.marks[index]=1;return true;
+    state.marks[index]=to;return true;
   }
   function extendGesture(x,y){
     const g=gesture;
@@ -121,12 +125,12 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     let updated=false;
     if(!g.dragging&&(Math.hypot(x-g.startX,y-g.startY)>=8||(target!==null&&target!==g.start))){
       g.dragging=true;
-      updated=markCross(g.start);
+      updated=swipeMark(g.start);
     }
     if(g.dragging){
       // Sample the travelled segment so fast swipes cannot skip narrow cells.
       const steps=Math.max(1,Math.ceil(Math.hypot(x-g.x,y-g.y)/Math.max(2,grid.clientWidth/state.n/4)));
-      for(let j=1;j<=steps;j++)updated=markCross(hit(g.x+(x-g.x)*j/steps,g.y+(y-g.y)*j/steps))||updated;
+      for(let j=1;j<=steps;j++)updated=swipeMark(hit(g.x+(x-g.x)*j/steps,g.y+(y-g.y)*j/steps))||updated;
       if(updated){resetHint();save();paint();}
     }
     g.x=x;g.y=y;
@@ -141,7 +145,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     if(!state||!owner||gesture||!e.isPrimary||e.button!==0)return;
     const index=hit(e.clientX,e.clientY);
     if(index===null)return;
-    gesture={id:e.pointerId,start:index,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,dragging:false,changed:false};
+    gesture={id:e.pointerId,start:index,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,dragging:false,changed:false,erase:state.marks[index]===1};
     grid.setPointerCapture(e.pointerId);
   });
   grid.addEventListener('pointermove',e=>{
@@ -178,12 +182,20 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     grid.replaceChildren(...buttons);
     const focus=focusIndex??selectedFocus;if(focus!==null&&focus!==undefined&&buttons[focus])buttons[focus].focus({preventScroll:true});
     el('kaedoku-size').value=n;
+    const tier=puzzleGrades[n][state.index];
+    el('kaedoku-difficulty').textContent='Difficulty: '+({easy:'Easy',medium:'Moderate',hard:'Hard',fiendish:'Fiendish'}[tier]??'Unknown');
+    el('kaedoku-reset').disabled=state.marks.every(m=>m===0);
     el('kaedoku-progress').textContent=won?'All dragons settled. His Lordship approves!':placed.length+' / '+n+' dragons'+(bad.size?' · Some dragons are too close or share territory.':'');
     el('kaedoku-undo').disabled=!undo.length;
     el('kaedoku-hint').disabled=won;
     if(won)queueReward();rewardFeedback();
   }
-  el('kaedoku-undo').onclick=()=>{if(!state||!undo.length)return;state.marks=undo.pop();resetHint();save();paint()};
+  el('kaedoku-undo').onclick=()=>{if(!state||!undo.length)return;finishGesture();state.marks=undo.pop();resetHint();save();paint()};
+  el('kaedoku-reset').onclick=()=>{
+    if(!state||!owner||state.marks.every(m=>m===0))return;
+    finishGesture();remember(state.marks);state.marks=Array(state.n*state.n).fill(0);
+    resetHint();save();paint();
+  };
   el('kaedoku-new').onclick=()=>{
     const n=Number(el('kaedoku-size').value);
     if(!state||state.marks.every(m=>!m)||isSolved(state.n,regionList(),dragons())||window.confirm('Start another puzzle? Your current board will be replaced.'))newPuzzle(n);
