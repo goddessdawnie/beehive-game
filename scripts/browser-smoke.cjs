@@ -6,7 +6,8 @@ await new Promise(r=>server.once('listening',r));const origin='http://127.0.0.1:
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.BEE_BROWSER_EXECUTABLE?{executablePath:process.env.BEE_BROWSER_EXECUTABLE}:{})});
 const mock=`window.registryRows=[{game_key:'sudoku',enabled:false}];window.inventoryRows=[];window.registryError=false;window.timerRows=[];window.playClaimCount=0;window.playClaimCalls=0;window.cancelDuringSend=false;window.rewardPurchaseCalls=0;window.rpcCalls=[];window.ledgerRows=[{coins_delta:20},{coins_delta:5},{coins_delta:-4}];window.mockCarePoints=2;window.rewardTotalsError=false;window.taskSelectCalls=0;window.tableReads={};window.sleepRequests=[];window.sleepScenario='data';window.sleepRows=[{start_time:'2026-11-20T04:30:00Z',end_time:'2026-11-20T09:30:00Z',minutes_asleep:280,minutes_deep:70},{start_time:'2026-11-19T14:00:00Z',end_time:'2026-11-19T16:00:00Z',minutes_asleep:110,minutes_deep:30},{start_time:'2026-11-20T17:00:00Z',end_time:'2026-11-20T18:00:00Z',minutes_asleep:50,minutes_deep:10}];
 const initialVault=JSON.parse(localStorage.getItem('mock-gem-vault')||'{"won":[],"boosted":[]}');
-window.ledgerRows.push(...initialVault.won.map(()=>({coins_delta:1})),...initialVault.boosted.map(()=>({coins_delta:-5})));
+window.ledgerRows.push(...initialVault.won.map(id=>({coins_delta:initialVault.rewards?.[id]??1})),...initialVault.boosted.map(()=>({coins_delta:-5})),...(initialVault.secondBoosted??[]).map(()=>({coins_delta:-5})));
+const testEarned=Number(localStorage.getItem('mock-vault-test-earned')||0);if(testEarned)window.ledgerRows.push({coins_delta:testEarned});
 window.chatRows=[{role:'user',content:'Can you read this?',created_at:'2026-11-07T08:00:00Z'},{role:'mochi',content:'Dragon decree:\\nNo more paperwork. 🐉 *I insist.*',created_at:'2026-11-07T08:01:00Z'},{role:'mochi',content:'*italic* **bold** ***both*** ~~strike~~ \\\\*literal\\\\* <script>bad()</script> \`code\`',created_at:'2026-11-07T08:02:00Z'}];
 window.taskRows=[
 {id:'earlier',title:'Earlier finished, edited later',status:'completed',created_at:'2026-10-01T10:00:00Z',completed_at:'2026-11-05T09:00:00Z',updated_at:'2026-11-07T20:00:00Z',reward_coins:5,completion_notes:'Edited after completion'},
@@ -42,19 +43,26 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  return {data:row,error:null};
 }if(name==='gem_vault'){
  const saved=JSON.parse(localStorage.getItem('mock-gem-vault')||'{"won":[],"boosted":[]}');
+ saved.secondBoosted??=[];saved.rewards??={};
  const id=args.p_level_id,action=args.p_action;
+ const grade=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.grade??(id>='vault-031'&&id<='vault-038'?'Fiendish':'Other');
  let charged=false,awarded=false;
- const balance=()=>11+(window.vaultBalanceOffset||0)+saved.won.length-saved.boosted.length*5;
+ const balance=()=>11+Number(localStorage.getItem('mock-vault-test-earned')||0)+(window.vaultBalanceOffset||0)+saved.won.reduce((n,id)=>n+(saved.rewards[id]??1),0)-(saved.boosted.length+saved.secondBoosted.length)*5;
  if(action==='buy'&&!saved.boosted.includes(id)){
   if(balance()<5)return {data:null,error:{message:'Not enough coins'}};
   saved.boosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
  }
+ if(action==='buy2'&&!saved.secondBoosted.includes(id)){
+  if(grade!=='Diabolical'||!saved.boosted.includes(id)||balance()<5)return {data:null,error:{message:'Cannot add second space'}};
+  saved.secondBoosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
+ }
  if(action==='claim'&&!saved.won.includes(id)){
   if(window.vaultFailNextClaim){window.vaultFailNextClaim=false;return {data:null,error:{message:'offline'}};}
-  saved.won.push(id);awarded=true;window.ledgerRows.push({coins_delta:1});
+  const reward=saved.boosted.includes(id)?1:grade==='Fiendish'?2:grade==='Diabolical'?5:1;
+  saved.won.push(id);saved.rewards[id]=reward;awarded=true;window.ledgerRows.push({coins_delta:reward});
  }
  localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
- return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),balance:balance(),charged,awarded},error:null};
+ return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),charged,awarded},error:null};
 }if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
@@ -892,6 +900,27 @@ assert.equal((await vaultState()).recent.length,2);assert.deepEqual((await vault
 assert.ok(await page.locator('#vault-board').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Nine-color vault fits phone width');
 assert.equal(await page.locator('#vault-board .vault-gem:not([hidden])').count(),36);
 if(process.env.BEE_SCREENSHOT_DIR)await page.locator('#play-gem-vault').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'gem-vault-generated-'+viewport.width+'.png')});
+assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
+await page.locator('#vault-level').selectOption('30');
+assert.match(await page.locator('#vault-reward').innerText(),/\+2/);
+await page.locator('#vault-level').selectOption('38');
+await page.evaluate(()=>{localStorage.setItem('mock-vault-test-earned','12');window.ledgerRows.push({coins_delta:12});document.dispatchEvent(new Event('visibilitychange'));});
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='15 🪙 available');
+await page.locator('#vault-boost').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='10 🪙 available');
+assert.equal(await vaultCells.count(),11);assert.match(await page.locator('#vault-reward').innerText(),/\+1/);
+assert.match(await page.locator('#vault-boost').innerText(),/2nd extra slot/);
+await page.locator('#vault-boost').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='5 🪙 available');
+assert.equal(await vaultCells.count(),12);assert.equal(await page.locator('#vault-boost').isDisabled(),true);
+assert.equal(await page.locator('#vault-board [data-extra="true"]').count(),2);
+await vaultMove([0,11]);await page.reload();await page.locator('#game:not(.hidden)').waitFor();
+await page.locator('#tab-play').click();await page.locator('#open-gem-vault').click();
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='5 🪙 available');
+assert.deepEqual((await vaultState()).runs[lastGenerated.id],[[0,11]]);
+assert.equal(await vaultCells.count(),12);
+await page.locator('#vault-restart').click();assert.equal(await vaultCells.count(),12);
+assert.match(await page.locator('#vault-reward').innerText(),/\+1/);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Gem Vault never uses shared Play claims');
 await page.locator('#back-gem-vault').click();
 await page.locator('#tab-timer').click();

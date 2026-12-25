@@ -407,3 +407,50 @@ test('procedural Gem Vault server reconstructs the shuffle, gates pending/foreig
  assert.equal((await q("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%'",[owner1]))[0].n,3);
  assert.equal((await q("select count(*)::int n from bee.gem_vault_catalog where owner_id is null"))[0].n,38);
 });
+
+test('Gem Vault awards difficulty bonuses only unassisted and charges each Diabolical extra slot once',async()=>{
+ const {candidate,solveCandidate,findCandidate}=await import('../js/gem-vault-generator.js');
+ const {replay,solved}=await import('../js/gem-vault.js');
+ const proofs=JSON.parse(await readFile(new URL('./fixtures/gem-vault-solutions.json',import.meta.url)));
+ const user=randomUUID(),free='draw-'+randomUUID(),aided='draw-'+randomUUID(),fiendish='draw-'+randomUUID();
+ const seed=2473196986,attempt=2,board=candidate(seed,'Diabolical',attempt),proof=solveCandidate(board);
+ const fseed=12345,f=findCandidate(fseed,'Fiendish');
+ await q('insert into auth.users values ($1)',[user]);
+ await q('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values ($1,0,100,now())',[user]);
+ await q("insert into public.reward_ledger(owner_id,coins_delta,reason) values ($1,20,'test_fixture')",[user]);
+ for(const [id,grade,s,a,b] of [[free,'Diabolical',seed,attempt,board],[aided,'Diabolical',seed,attempt,board],[fiendish,'Fiendish',fseed,f.attempt,f.board]]){
+  await q('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[id,user,grade,s,a,JSON.stringify(b)]);
+ }
+ await q("insert into bee.gem_vault_receipts(owner_id,level_id,won_at) values ($1,'vault-038',now())",[user]);
+ const first=[[0,board.length+1]],tail=solveCandidate(replay({board},first,2)),aidedProof=[...first,...tail];
+ assert.ok(solved(replay({board},aidedProof,2)));
+ const call=(action,id=null,moves=null)=>q('select public.gem_vault($1,$2,$3::jsonb) v',[action,id,moves===null?null:JSON.stringify(moves)]).then(x=>x[0].v);
+ await db.exec('set role authenticated');await q("select set_config('request.jwt.claim.sub',$1,false)",[user]);
+ try{
+  assert.equal((await call('status')).rewards['vault-038'],1,'legacy wins remain one coin');
+  let r=await call('claim','vault-031',proofs['vault-031']);assert.equal(r.rewards['vault-031'],2);assert.equal(r.balance,22);
+  r=await call('claim',fiendish,f.proof);assert.equal(r.rewards[fiendish],2);assert.equal(r.balance,24);
+  r=await call('claim',free,proof);assert.equal(r.rewards[free],5);assert.equal(r.balance,29);
+  assert.equal((await call('claim',free,proof)).awarded,false);
+  await assert.rejects(call('buy',free),/already complete/);
+  await assert.rejects(call('buy2',aided),/requires Diabolical and the first purchase/);
+  await assert.rejects(call('buy2','vault-032'),/requires Diabolical/);
+  assert.equal((await call('buy','vault-032')).balance,24);
+  await assert.rejects(call('buy2','vault-032'),/requires Diabolical/);
+  r=await call('claim','vault-032',proofs['vault-032']);assert.equal(r.rewards['vault-032'],1);assert.equal(r.balance,25);
+  assert.equal((await call('buy',aided)).balance,20);
+  await assert.rejects(call('claim',aided,aidedProof),/Not a valid completed vault/);
+  r=await call('buy2',aided);assert.equal(r.charged,true);assert.equal(r.balance,15);assert.deepEqual(r.second_boosted,[aided]);
+  r=await call('buy2',aided);assert.equal(r.charged,false);assert.equal(r.balance,15);
+  r=await call('claim',aided,aidedProof);assert.equal(r.rewards[aided],1);assert.equal(r.balance,16);
+  assert.equal((await call('claim',aided,aidedProof)).awarded,false);
+  assert.equal((await call('buy2',aided)).charged,false);
+  r=await call('status',aided);assert.equal(r.rewards[free],undefined);assert.equal(r.rewards[aided],1);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+  assert.deepEqual((await call('status',aided)).second_boosted,[]);
+  await assert.rejects(call('buy2',aided),/Unknown vault/);
+ }finally{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
+ assert.deepEqual(await q('select coins_delta,reason from public.reward_ledger where owner_id=$1 and reason like $2 order by coins_delta,reason',[user,'%'+aided]),[
+  {coins_delta:-5,reason:'gem_vault_space2:'+aided},{coins_delta:-5,reason:'gem_vault_space:'+aided},{coins_delta:1,reason:'gem_vault_win:'+aided}
+ ].sort((a,b)=>a.coins_delta-b.coins_delta|| (a.reason<b.reason?-1:1)));
+});
