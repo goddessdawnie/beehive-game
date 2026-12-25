@@ -22,12 +22,12 @@ window.catalogRows=[
 {id:'unassigned',title:'Undecided chore',property:null,category:'cleaning',active:true,locations:[]}
 ];
 const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
-window.wordleSaved=[];
+window.wordleSaved=[];window.kaedokuClaims=[];
 window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
- }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
+ }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
  const q=new Proxy({}, {get(_,key){
@@ -657,11 +657,25 @@ await page.locator('#back-kaedoku').click();await page.locator('#open-kaedoku').
 assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
 await page.locator('#kaedoku-undo').click();
 assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
-await page.locator('#kaedoku-size').selectOption('9');await page.locator('#kaedoku-new').click();
+await page.locator('#kaedoku-size').selectOption('9');
+// Deterministically choose the hard band without exposing difficulty to the player.
+await page.evaluate(()=>{window.originalKaeRandom=Math.random;Math.random=()=>0.8;});
+await page.locator('#kaedoku-new').click();
+await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),81);
 assert.ok(await page.locator('#kaedoku-grid').evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),'Kaedoku must not overflow the viewport');
-for(let i=0;i<9;i++)await page.locator('#kaedoku-hint').click();
+const beforeHints=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark));
+await page.locator('#kaedoku-hint').click();const hint1=await page.locator('#kaedoku-hint-text').innerText();assert.ok(hint1.length);
+await page.locator('#kaedoku-hint').click();assert.ok((await page.locator('#kaedoku-hint-text').innerText()).length>hint1.length);
+assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark)),beforeHints,'Hints must never change marks');
+const actualSolution=await page.evaluate(async()=>{const {solve}=await import('./js/kaedoku.js');const regions=[...document.querySelectorAll('#kaedoku-grid .kaedoku-cell')].map(n=>Number(n.dataset.region));return solve(9,regions)[0];});
+for(const i of actualSolution){await kCell(i).click();await kCell(i).click();}
+await page.waitForFunction(()=>document.querySelector('#kaedoku-reward').textContent.includes('2 🪙'));
 assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
+assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1);
+await page.locator('#kaedoku-undo').click();await kCell(actualSolution.at(-1)).click();
+assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Re-solving does not duplicate the achievement');
+
 await page.locator('#back-kaedoku').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});

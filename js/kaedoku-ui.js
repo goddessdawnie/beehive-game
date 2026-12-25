@@ -1,7 +1,10 @@
-import {solve, conflicts, isSolved, toggleCell, sizes} from './kaedoku.js';
-import {puzzleBank} from './kaedoku-puzzles.js';
-export function createKaedokuUI({el, storage=localStorage, random=Math.random}){
-  let owner=null, state=null, undo=[], gesture=null;
+import {conflicts, isSolved, sizes} from './kaedoku.js';
+import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
+import {hintFor,choosePuzzle,rewardCoins,territoryNames} from './kaedoku-logic.js';
+export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), claimReward=async()=>{throw Error('Reward service unavailable')}}){
+  let owner=null, state=null, undo=[], gesture=null, hintKey='',hintLevel=0,hintLayers=[];
+  let meta={seen:{},pending:{},claimed:{}},rewardError=false;
+  const busy=new Set();
   const grid=el('kaedoku-grid');
   const storageKey=()=> 'beehive.kaedoku.v1.'+owner;
   const palette=['#f2aead','#eed291','#a9dbb7','#a9c8ee','#d6b5ec','#f0b9d7','#acdcd9','#e1c5aa','#d4d8a2'];
@@ -16,40 +19,91 @@ export function createKaedokuUI({el, storage=localStorage, random=Math.random}){
       return s;
     }catch{return null}
   }
+  const metaKey=()=>storageKey()+'.meta';
+  function saveMeta(){
+    if(owner)try{storage.setItem(metaKey(),JSON.stringify(meta));}catch{}
+  }
+  function readMeta(){
+    try{
+      const m=JSON.parse(storage.getItem(metaKey()));
+      if(m&&m.seen&&m.pending&&m.claimed)return m;
+    }catch{}
+    return {seen:{},pending:{},claimed:{}};
+  }
+  const puzzleId=()=>state.n+':'+state.index;
+  function rememberSeen(){
+    if(!state)return;
+    const seen=Array.isArray(meta.seen[state.n])?meta.seen[state.n]:[];
+    meta.seen[state.n]=[...new Set([...seen,state.index])];saveMeta();
+  }
   function newPuzzle(n){
     if(!sizes.includes(n))return;
-    finishGesture();
-    let index=state?.n===n?(state.index+1)%puzzleBank[n].length:Math.floor(random()*puzzleBank[n].length);
+    finishGesture();resetHint();
+    const seen=Array.isArray(meta.seen[n])?meta.seen[n]:[];
+    const {index,reset}=choosePuzzle(puzzleGrades[n],seen,random);
+    if(reset)meta.seen[n]=[];
     state={n,index,marks:Array(n*n).fill(0)};
-    undo=[];save();paint();
+    rememberSeen();undo=[];save();paint();void drainRewards();
   }
   function setOwner(who){
     if(owner===who)return;
     finishGesture();
-    owner=who;state=null;undo=[];
-    if(!owner){el('kaedoku-grid').replaceChildren();return;}
-    state=load();if(state){undo=Array.isArray(state.undo)?state.undo.filter(x=>Array.isArray(x)&&x.length===state.n*state.n&&x.every(m=>[0,1,2].includes(m))).slice(-100):[];}
+    owner=who;state=null;undo=[];resetHint();rewardError=false;
+    if(!owner){el('kaedoku-grid').replaceChildren();meta={seen:{},pending:{},claimed:{}};return;}
+    meta=readMeta();
+    state=load();if(state){undo=Array.isArray(state.undo)?state.undo.filter(x=>Array.isArray(x)&&x.length===state.n*state.n&&x.every(m=>[0,1,2].includes(m))).slice(-100):[];rememberSeen();}
   }
   function open(){
     if(!owner)return;
     if(!state)newPuzzle(7);
     else paint();
+    void drainRewards();
   }
   const regionList=()=>[...puzzleBank[state.n][state.index]].map(Number);
   const dragons=()=>state.marks.flatMap((m,i)=>m===2?[i]:[]);
   function remember(marks){
     undo.push(marks.slice());if(undo.length>100)undo.shift();
   }
-  function change(index, value){
-    if(!state||!owner)return;
-    remember(state.marks);
-    state.marks=toggleCell(state.marks,index,value);save();paint(index);
+  function resetHint(){hintKey='';hintLevel=0;hintLayers=[];el('kaedoku-hint-text').textContent='';}
+  function rewardFeedback(){
+    const status=el('kaedoku-reward'),retry=el('kaedoku-retry-reward');
+    const pending=Object.keys(meta.pending).length;
+    const current=state&&isSolved(state.n,regionList(),dragons())?meta.claimed[puzzleId()]:null;
+    status.textContent=current?(current.awarded?'His Lordship awards '+current.coins+' 🪙!':'Achievement already earned · '+current.coins+' 🪙'):
+      pending?(rewardError?'Achievement saved locally; retry when connected.':'Recording achievement…'):'';
+    retry.hidden=!pending||!rewardError;
   }
+  async function drainRewards(){
+    const who=owner;if(!who||busy.has(who))return;
+    const queue=Object.entries(meta.pending);if(!queue.length)return;
+    busy.add(who);rewardError=false;rewardFeedback();
+    try{
+      for(const [id,solution] of queue){
+        if(owner!==who)return;
+        const [n,index]=id.split(':').map(Number),layout=puzzleBank[n]?.[index];
+        if(!layout||!rewardCoins(puzzleGrades[n][index])||!Array.isArray(solution)||new Set(solution).size!==n||solution.some(i=>!Number.isInteger(i)||i<0||i>=n*n)||!isSolved(n,[...layout].map(Number),solution)){
+          delete meta.pending[id];saveMeta();continue;
+        }
+        const receipt=await claimReward({owner:who,id,solution});
+        if(owner!==who)return;
+        if(!receipt||receipt.coins!==rewardCoins(puzzleGrades[n][index])||typeof receipt.awarded!=='boolean')throw Error('Invalid reward receipt');
+        meta.claimed[id]=receipt;delete meta.pending[id];saveMeta();rewardFeedback();
+      }
+    }catch{if(owner===who)rewardError=true;}
+    finally{busy.delete(who);if(owner===who){rewardFeedback();if(!rewardError&&Object.keys(meta.pending).length)void drainRewards();}}
+  }
+  function queueReward(){
+    const id=puzzleId(),coins=rewardCoins(puzzleGrades[state.n][state.index]);
+    if(!coins||meta.claimed[id]||meta.pending[id])return;
+    meta.pending[id]=dragons();saveMeta();void drainRewards();
+  }
+  el('kaedoku-retry-reward').onclick=()=>void drainRewards();
+  window.addEventListener('online',()=>void drainRewards());
   function cycle(index){
     if(!state||!owner)return;
     remember(state.marks);
     state.marks[index]=(state.marks[index]+1)%3;
-    save();paint(index);
+    resetHint();save();paint(index);
   }
   function hit(x,y){
     const cell=document.elementFromPoint(x,y)?.closest('.kaedoku-cell');
@@ -73,7 +127,7 @@ export function createKaedokuUI({el, storage=localStorage, random=Math.random}){
       // Sample the travelled segment so fast swipes cannot skip narrow cells.
       const steps=Math.max(1,Math.ceil(Math.hypot(x-g.x,y-g.y)/Math.max(2,grid.clientWidth/state.n/4)));
       for(let j=1;j<=steps;j++)updated=markCross(hit(g.x+(x-g.x)*j/steps,g.y+(y-g.y)*j/steps))||updated;
-      if(updated){save();paint();}
+      if(updated){resetHint();save();paint();}
     }
     g.x=x;g.y=y;
   }
@@ -115,7 +169,7 @@ export function createKaedokuUI({el, storage=localStorage, random=Math.random}){
       const b=document.createElement('button');b.type='button';b.className='kaedoku-cell';b.dataset.cell=i;b.dataset.region=region;b.dataset.mark=mark;
       b.style.backgroundColor=palette[region];b.style.borderTopWidth=r===0||regions[i-n]!==region?'2px':'1px';b.style.borderBottomWidth=r===n-1||regions[i+n]!==region?'2px':'1px';b.style.borderLeftWidth=c===0||regions[i-1]!==region?'2px':'1px';b.style.borderRightWidth=c===n-1||regions[i+1]!==region?'2px':'1px';
       b.textContent=mark===2?'🐉':mark===1?'×':'';
-      b.setAttribute('aria-label','Row '+(r+1)+', column '+(c+1)+', territory '+(region+1)+', '+(mark===2?'dragon':mark===1?'excluded':'empty')+(bad.has(i)?', conflicting':''));
+      b.setAttribute('aria-label','Row '+(r+1)+', column '+(c+1)+', territory '+(region+1)+' '+territoryNames[region]+', '+(mark===2?'dragon':mark===1?'excluded':'empty')+(bad.has(i)?', conflicting':''));
       b.classList.toggle('kaedoku-conflict',bad.has(i));
       // Pointer gestures are handled on the stable grid; keyboard/assistive clicks still work.
       b.onclick=e=>{if(e.detail===0&&!gesture)cycle(i);};
@@ -127,8 +181,9 @@ export function createKaedokuUI({el, storage=localStorage, random=Math.random}){
     el('kaedoku-progress').textContent=won?'All dragons settled. His Lordship approves!':placed.length+' / '+n+' dragons'+(bad.size?' · Some dragons are too close or share territory.':'');
     el('kaedoku-undo').disabled=!undo.length;
     el('kaedoku-hint').disabled=won;
+    if(won)queueReward();rewardFeedback();
   }
-  el('kaedoku-undo').onclick=()=>{if(!state||!undo.length)return;state.marks=undo.pop();save();paint()};
+  el('kaedoku-undo').onclick=()=>{if(!state||!undo.length)return;state.marks=undo.pop();resetHint();save();paint()};
   el('kaedoku-new').onclick=()=>{
     const n=Number(el('kaedoku-size').value);
     if(!state||state.marks.every(m=>!m)||isSolved(state.n,regionList(),dragons())||window.confirm('Start another puzzle? Your current board will be replaced.'))newPuzzle(n);
@@ -136,12 +191,10 @@ export function createKaedokuUI({el, storage=localStorage, random=Math.random}){
   };
   el('kaedoku-hint').onclick=()=>{
     if(!state)return;
-    const solution=solve(state.n,regionList(),{limit:1})[0];
-    if(!solution)return;
-    const wrong=dragons().find(i=>!solution.includes(i));
-    if(wrong!==undefined){change(wrong,2);el('kaedoku-progress').textContent='Hint: removed a misplaced dragon.';return;}
-    const next=solution.find(i=>state.marks[i]!==2);
-    if(next!==undefined){change(next,2);if(!isSolved(state.n,regionList(),dragons()))el('kaedoku-progress').textContent='Hint: one more dragon settled.';}
+    const key=puzzleId()+':'+state.marks.join('');
+    if(key!==hintKey){hintKey=key;hintLevel=0;hintLayers=hintFor(state.n,regionList(),state.marks);}
+    else hintLevel=Math.min(hintLevel+1,hintLayers.length-1);
+    el('kaedoku-hint-text').textContent=hintLayers.slice(0,hintLevel+1).join(' ');
   };
   return {setOwner,open};
 }
