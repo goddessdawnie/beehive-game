@@ -608,6 +608,24 @@ await page.evaluate(()=>{window.registryRows=[{game_key:'sudoku',enabled:false}]
 assert.equal(await page.locator('#play-library').isVisible(),true);assert.equal(await page.locator('#play-sudoku').isVisible(),false);
 await page.evaluate(()=>{window.registryError=true;document.dispatchEvent(new Event('visibilitychange'));});await page.waitForFunction(()=>document.querySelector('#game-registry-status').textContent.includes('could not refresh'));
 assert.equal(await page.locator('#open-sudoku').isVisible(),false);
+// Kaedoku uses the actual Play tab and does not call a server to play.
+await page.locator('#open-kaedoku').click();
+assert.equal(await page.locator('#play-kaedoku').isVisible(),true);
+assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),49);
+const kaedokuCell=page.locator('#kaedoku-grid [data-cell="0"]');
+await kaedokuCell.click();assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
+await page.locator('#kaedoku-mode-dragon').click();await kaedokuCell.click();
+assert.equal(await kaedokuCell.getAttribute('data-mark'),'2');
+await page.locator('#kaedoku-undo').click();assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
+await page.locator('#back-kaedoku').click();await page.locator('#open-kaedoku').click();
+assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
+await page.locator('#kaedoku-undo').click();
+await page.locator('#kaedoku-size').selectOption('9');await page.locator('#kaedoku-new').click();
+assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),81);
+assert.ok(await page.locator('#kaedoku-grid').evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),'Kaedoku must not overflow the viewport');
+for(let i=0;i<9;i++)await page.locator('#kaedoku-hint').click();
+assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
+await page.locator('#back-kaedoku').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.getByRole('button',{name:'Cancel Tea'}).waitFor();
