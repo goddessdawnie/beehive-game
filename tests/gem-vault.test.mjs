@@ -56,3 +56,20 @@ test('seeded generation produces varied verified boards in every tier and preser
  const a=findCandidate(555,'Tricky'),b=await generateCandidate(555,'Tricky',[a.signature]);assert.notEqual(a.signature,b.signature,'Recent equivalent layout skipped');
  assert.equal(await generateCandidate(555,'Tricky',[],()=>false),null);
 });
+
+test('difficulty rewards and a second paid compartment preserve the verified free solution',async()=>{
+ const {candidate,solveCandidate}=await import('../js/gem-vault-generator.js');
+ const {winCoins,maxExtraSlots}=await import('../js/gem-vault.js');
+ const level={board:candidate(2473196986,'Diabolical',2)};
+ const proof=solveCandidate(level.board);
+ assert.ok(proof);assert.ok(solved(replay(level,proof)));
+ assert.equal(proof.length,28);
+ assert.deepEqual(['Gentle','Classic','Tricky','Fiendish','Diabolical'].map(g=>winCoins(g)),[1,1,1,2,5]);
+ assert.equal(winCoins('Fiendish',1),1);assert.equal(winCoins('Diabolical',1),1);assert.equal(winCoins('Diabolical',2),1);
+ assert.equal(maxExtraSlots('Fiendish'),1);assert.equal(maxExtraSlots('Diabolical'),2);
+ const extra=level.board.length+1,moves=[[0,extra]];
+ assert.equal(replay(level,moves,0),null);assert.equal(replay(level,moves,1),null);
+ assert.equal(replay(level,moves,2).length,12);
+ const aided=replay(level,moves,2),rest=solveCandidate(aided);
+ assert.ok(rest);assert.ok(solved(replay(level,[...moves,...rest],2)));
+});

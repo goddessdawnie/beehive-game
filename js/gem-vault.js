@@ -30,7 +30,7 @@ export function transfer(board,from,to){
 export function replay(level,moves,boosted=false){
  if(!Array.isArray(moves)||moves.length>4096)return null;
  let board=cloneBoard(level.board);
- if(boosted)board.push([]);
+ for(let i=0;i<(boosted===2?2:boosted?1:0);i++)board.push([]);
  for(const move of moves){
   if(!Array.isArray(move)||move.length!==2)return null;
   const next=transfer(board,...move);
@@ -51,3 +51,6 @@ export function hasMoves(board){
  }));
 }
 export const boardKey=board=>board.map(stack=>stack.join('')).sort().join('|');
+
+export const maxExtraSlots=grade=>grade==='Diabolical'?2:1;
+export const winCoins=(grade,slots=0)=>slots?1:grade==='Diabolical'?5:grade==='Fiendish'?2:1;

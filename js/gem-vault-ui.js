@@ -1,5 +1,5 @@
 import {levels} from './gem-vault-levels.js';
-import {GEMS,CAPACITY,completed,solved,replay,transfer,hasMoves} from './gem-vault.js';
+import {GEMS,CAPACITY,completed,solved,replay,transfer,hasMoves,maxExtraSlots,winCoins} from './gem-vault.js';
 import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-generator.js';
 
 export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
@@ -21,8 +21,9 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
  const key=()=> 'beehive.gem-vault.v1.'+owner;
  const level=()=>allLevels()[state.index];
  const run=()=>state.runs[level().id]??[];
- const board=()=>replay(level(),run(),state.boosted.includes(level().id));
- const fresh=()=>({index:0,runs:{},pending:{},won:[],boosted:[],generated:null,draft:null,recent:[],drawGrade:'Tricky'});
+ const slotCount=(id,s=state)=>Number(s.boosted.includes(id))+Number(s.secondBoosted.includes(id));
+ const board=()=>replay(level(),run(),slotCount(level().id));
+ const fresh=()=>({index:0,runs:{},pending:{},won:[],boosted:[],secondBoosted:[],rewards:{},generated:null,draft:null,recent:[],drawGrade:'Tricky'});
  const ids=(list,s=state)=>Array.isArray(list)?[...new Set(list.filter(id=>lookup(id,s)))]:[];
  function restore(){
   const s=fresh();
@@ -35,11 +36,13 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
    s.drawGrade=GRADES.includes(raw.drawGrade)?raw.drawGrade:'Tricky';
    s.draft=raw.draft&&drawId('draw-'+raw.draft.id)&&GRADES.includes(raw.draft.grade)?raw.draft:null;
    s.won=ids(raw.won,s);s.boosted=ids(raw.boosted,s);
+   s.secondBoosted=ids(raw.secondBoosted,s).filter(id=>s.boosted.includes(id)&&lookup(id,s).grade==='Diabolical');
+   for(const id of s.won){const reward=raw.rewards?.[id];s.rewards[id]=[1,2,5].includes(reward)?reward:1;}
    for(const [id,moves] of Object.entries(raw.runs??{})){
-    if(lookup(id,s)&&replay(lookup(id,s),moves,s.boosted.includes(id)))s.runs[id]=moves;
+    if(lookup(id,s)&&replay(lookup(id,s),moves,slotCount(id,s)))s.runs[id]=moves;
    }
    for(const [id,moves] of Object.entries(raw.pending??{})){
-    const restored=lookup(id,s)&&replay(lookup(id,s),moves,s.boosted.includes(id));
+    const restored=lookup(id,s)&&replay(lookup(id,s),moves,slotCount(id,s));
     if(restored&&solved(restored)&&!s.won.includes(id))s.pending[id]=moves;
    }
   }catch{warning='Local progress could not be loaded.';}
@@ -80,16 +83,16 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
  }
  function paint(){
   if(!state)return;
-  const b=board(),current=level(),finished=solved(b),boost=state.boosted.includes(current.id),won=state.won.includes(current.id);
+  const b=board(),current=level(),finished=solved(b),extra=slotCount(current.id),maxExtra=maxExtraSlots(current.grade),won=state.won.includes(current.id);
   grid.dataset.wide=String(b.length>=9);
   ensureNodes(b.length);
   if(selected>=b.length||selected>=0&&(!b[selected].length||completed(b[selected])))selected=-1;
   b.forEach((stack,index)=>{
    const {button,top,slots}=nodes[index],done=completed(stack),active=selected===index,legal=selected>=0&&!!transfer(b,selected,index);
    button.dataset.complete=String(done);button.dataset.selected=String(active);button.dataset.destination=String(legal);
-   button.dataset.extra=String(boost&&index===b.length-1);button.setAttribute('aria-pressed',String(active));
+   button.dataset.extra=String(index>=current.board.length);button.setAttribute('aria-pressed',String(active));
    button.setAttribute('aria-label','Compartment '+(index+1)+(done?', complete':stack.length?', bottom to top '+stack.map(c=>GEMS[c].name).join(', '):', empty')+(legal?', matching destination':''));
-   top.textContent=done?'✓':boost&&index===b.length-1?'＋':'';
+   top.textContent=done?'✓':index>=current.board.length?'＋':'';
    let run=1;while(run<stack.length&&stack[stack.length-1-run]===stack.at(-1))run++;
    slots.forEach(({cell,gem},slot)=>{
     setGem(gem,stack[slot]);cell.dataset.exposed=String(active&&slot>=stack.length-run&&slot<stack.length);
@@ -115,13 +118,14 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
   el('vault-next').disabled=generating||busy||Object.keys(state.pending).length>0;
   el('vault-next').textContent=state.index>=levels.length-1?'New vault':'Next vault';
   el('vault-balance').textContent=balance===null?'Coins unavailable':balance+' 🪙 available';
-  el('vault-boost').disabled=generating||busy||!serverKnown||boost||won||finished||balance<5;
-  el('vault-boost').textContent=boost?'Extra space unlocked':won?'Reward already earned':'Extra space · 5 🪙';
+  el('vault-boost').disabled=generating||busy||!serverKnown||extra>=maxExtra||won||finished||balance<5;
+  el('vault-boost').textContent=extra>=maxExtra?(maxExtra===2?'2 extra slots unlocked':'Extra space unlocked'):won?'Reward already earned':extra?'2nd extra slot · 5 🪙':'Extra space · 5 🪙';
   el('vault-confirm').hidden=!confirmation;
-  el('vault-confirm-buy').disabled=generating||busy||!serverKnown||balance<5||boost||won||finished;
+  el('vault-confirm-text').textContent='Spend 5 coins for '+(confirmation==='buy2'?'a second':'one')+' extra compartment in this vault? It stays after restart. Assisted wins earn 1 coin.';
+  el('vault-confirm-buy').disabled=generating||busy||!serverKnown||balance<5||extra>=maxExtra||won||finished;
   const pending=Object.keys(state.pending).length;
   el('vault-retry').hidden=!pending||busy;
-  el('vault-reward').textContent=won?'Reward earned · +1 🪙':finished?(pending?'Win saved; coin '+(busy?'recording…':'pending sync'):'Vault sorted!'):'Win a new vault · +1 🪙';
+  el('vault-reward').textContent=won?'Reward earned · +'+(state.rewards[current.id]??1)+' 🪙':finished?(pending?'Win saved; coin '+(busy?'recording…':'pending sync'):'Vault sorted!'):'Win a new vault · +'+winCoins(current.grade,extra)+' 🪙';
   el('vault-status').textContent=generating?'Finding a verified, free-to-solve layout…':finished?(message||'His Lordship approves.'):message||(!hasMoves(b)?'No useful moves remain. Undo, restart, or add space.':'Tap a compartment, then a matching or empty one.');
   el('vault-save').textContent=warning;
  }
@@ -180,24 +184,30 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
    const gen=state.generated?.id;
    const retain=(before,after)=>ids([...after,...(gen&&id!==gen&&before.includes(gen)?[gen]:[])]);
    state.won=retain(state.won,data.won);
-   const boosts=retain(state.boosted,data.boosted);
+   state.boosted=retain(state.boosted,data.boosted);
+   state.secondBoosted=retain(state.secondBoosted,data.second_boosted??[]).filter(id=>state.boosted.includes(id)&&lookup(id).grade==='Diabolical');
+   const rewards={};
+   for(const wonId of state.won){
+    const reward=wonId===gen&&id!==gen?state.rewards[wonId]:data.rewards?.[wonId];
+    rewards[wonId]=[1,2,5].includes(reward)?reward:1;
+   }
+   state.rewards=rewards;
    // Confirmed server receipts are authoritative. Keep a valid pre-boost run
    // even if a tampered local save asserted a nonexistent paid compartment.
-   for(const [id,path] of Object.entries(state.runs))if(!replay(lookup(id),path,boosts.includes(id)))delete state.runs[id];
-   state.boosted=boosts;
+   for(const [id,path] of Object.entries(state.runs))if(!replay(lookup(id),path,slotCount(id)))delete state.runs[id];
    for(const id of Object.keys(state.pending)){
-    const b=replay(lookup(id),state.pending[id],boosts.includes(id));
+    const b=replay(lookup(id),state.pending[id],slotCount(id));
     if(state.won.includes(id)||!b||!solved(b))delete state.pending[id];
    }
    balance=Number(data.balance);serverKnown=true;
-   if(action==='buy'){
-    if(!state.boosted.includes(id))throw Error('Extra space was not confirmed');
-    confirmation=false;message=data.charged?'One extra compartment added.':'Extra compartment restored without a second charge.';
+   if(action==='buy'||action==='buy2'){
+    if(slotCount(id)<(action==='buy2'?2:1))throw Error('Extra space was not confirmed');
+    confirmation=false;message=data.charged?(action==='buy2'?'Second extra compartment added.':'One extra compartment added.'):'Extra compartment restored without a second charge.';
    }
    save();success=true;
   }catch(error){
    if(epoch!==generation)return false;
-   if(action==='buy'){message='Extra space not confirmed: '+(error.message||'try again')+'. Retrying cannot double-charge.';confirmation=false;}
+   if(action==='buy'||action==='buy2'){message='Extra space not confirmed: '+(error.message||'try again')+'. Retrying cannot double-charge.';confirmation=false;}
    else if(action==='claim')message='Win is saved; coin sync failed. Retry when connected.';
    else {serverKnown=false;balance=null;warning='Coin service unavailable. You can still sort, undo and restart.';}
   }finally{
@@ -235,7 +245,7 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
    if(epoch!==generation)return;
    if(data?.id!=='draw-'+draft.id||data.grade!==draft.grade||!validGenerated(data))throw Error('Vault was not verified');
    const old=state.generated?.id;
-   if(old){delete state.runs[old];delete state.pending[old];state.won=state.won.filter(id=>id!==old);state.boosted=state.boosted.filter(id=>id!==old);}
+   if(old){delete state.runs[old];delete state.pending[old];state.won=state.won.filter(id=>id!==old);state.boosted=state.boosted.filter(id=>id!==old);state.secondBoosted=state.secondBoosted.filter(id=>id!==old);delete state.rewards[old];}
    state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board};
    const signature=fingerprint(data.board);
    state.recent=[...state.recent.filter(f=>f!==signature),signature].slice(-20);
@@ -260,9 +270,9 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
  };
  el('vault-new-grade').onchange=()=>{if(!state||generating||state.draft)return;state.drawGrade=el('vault-new-grade').value;save();};
  el('vault-new').onclick=()=>void newVault();
- el('vault-boost').onclick=()=>{if(!state||el('vault-boost').disabled)return;confirmation=true;paint();};
+ el('vault-boost').onclick=()=>{if(!state||el('vault-boost').disabled)return;confirmation=slotCount(level().id)?'buy2':'buy';paint();};
  el('vault-confirm-cancel').onclick=()=>{confirmation=false;paint();};
- el('vault-confirm-buy').onclick=()=>{if(!state||!confirmation||el('vault-confirm-buy').disabled)return;const id=level().id;void sync('buy',id).then(ok=>{if(ok)void drain();});};
+ el('vault-confirm-buy').onclick=()=>{if(!state||!confirmation||el('vault-confirm-buy').disabled)return;const id=level().id;void sync(confirmation,id).then(ok=>{if(ok)void drain();});};
  el('vault-retry').onclick=()=>void refresh();
  window.addEventListener('online',()=>{if(opened)void refresh();});
  return {setOwner,open};

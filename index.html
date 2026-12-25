@@ -30,7 +30,7 @@ try{if(localStorage.getItem('beehive-theme')==='dark')document.documentElement.d
   <div id="vault-board" role="group" aria-label="Gem sorting compartments"></div>
   <p id="vault-status" class="vault-status" role="status" aria-live="polite"></p>
   <div class="vault-toolbar"><button type="button" id="vault-undo">↶ Undo</button><button type="button" id="vault-restart">Restart</button><button type="button" id="vault-boost">Extra space · 5 🪙</button></div>
-  <div id="vault-confirm" hidden><p>Spend 5 coins for one extra compartment in this vault? It stays even after restart.</p><button type="button" id="vault-confirm-cancel">Cancel</button><button type="button" id="vault-confirm-buy">Spend 5 coins</button></div>
+  <div id="vault-confirm" hidden><p id="vault-confirm-text">Spend 5 coins for one extra compartment in this vault? It stays even after restart.</p><button type="button" id="vault-confirm-cancel">Cancel</button><button type="button" id="vault-confirm-buy">Spend 5 coins</button></div>
   <p id="vault-reward" class="vault-reward" role="status" aria-live="polite"></p>
   <button type="button" id="vault-retry" hidden>Retry coin sync</button><button type="button" id="vault-next" hidden>Next vault</button>
   <p id="vault-save" class="muted" role="status"></p>
