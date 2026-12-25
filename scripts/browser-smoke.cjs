@@ -27,7 +27,22 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
- }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
+ }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault'){
+ const saved=JSON.parse(localStorage.getItem('mock-gem-vault')||'{"won":[],"boosted":[]}');
+ const id=args.p_level_id,action=args.p_action;
+ let charged=false,awarded=false;
+ const balance=()=>11+(window.vaultBalanceOffset||0)+saved.won.length-saved.boosted.length*5;
+ if(action==='buy'&&!saved.boosted.includes(id)){
+  if(balance()<5)return {data:null,error:{message:'Not enough coins'}};
+  saved.boosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
+ }
+ if(action==='claim'&&!saved.won.includes(id)){
+  if(window.vaultFailNextClaim){window.vaultFailNextClaim=false;return {data:null,error:{message:'offline'}};}
+  saved.won.push(id);awarded=true;window.ledgerRows.push({coins_delta:1});
+ }
+ localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
+ return {data:{...saved,balance:balance(),charged,awarded},error:null};
+}if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
  const q=new Proxy({}, {get(_,key){
@@ -763,80 +778,76 @@ assert.deepEqual(newDeck.claimed,lastUnseen.claimed,'New deck must preserve achi
 
 
 await page.locator('#back-kaedoku').click();
-// The Mosaic prototype uses the real registered Play panel, board and tray.
-await page.locator('#open-mosaic').click();
-const mosaicCells=page.locator('#mosaic-grid .mosaic-cell');
-const mosaicBoard=()=>mosaicCells.evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.color)));
-const mosaicCell=i=>mosaicCells.nth(i);
-assert.equal(await mosaicCells.count(),704);
-const initialMosaic=await mosaicBoard();
-const mosaicMove=await page.evaluate(async()=>{
- const {kaeMosaic:art}=await import('./js/mosaic-art.js');
- const {move}=await import('./js/mosaic.js');
- const board=[...document.querySelectorAll('#mosaic-grid .mosaic-cell')].map(n=>Number(n.dataset.color));
- const index=board.findIndex((_,i)=>(move(art,board,i)?.count||0)>1);
- const result=move(art,board,index);
- const destination=art.target.findIndex((color,i)=>color===result.selected&&result.board[i]!==color);
- return {index,destination,lift:result.board,placed:move(art,result.board,destination,result.selected).board};
-});
-const claimCallsBeforeMosaic=await page.evaluate(()=>window.rpcCalls.filter(name=>name.startsWith('claim_')).length);
-assert.ok(await page.locator('#mosaic-viewport').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Mosaic fits narrow and desktop viewports');
-const mosaicTap=async locator=>{
+// Gem Vault is a first-class Play game, with actual paired tap movement.
+await page.locator('#open-gem-vault').click();
+assert.equal(await page.locator('#open-mosaic').count(),0,'Retire the rejected prototype');
+const vaultCells=page.locator('#vault-board .vault-compartment');
+const vaultCell=i=>vaultCells.nth(i);
+const vaultProof=JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/gem-vault-solutions.json'),'utf8'))['vault-001'];
+const vaultTap=async locator=>{
  if(viewport.width>=500){await locator.click();return;}
  await locator.scrollIntoViewIfNeeded();
  const cdp=await ctx.newCDPSession(page),box=await locator.boundingBox();
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
- await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
- await cdp.detach();
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
 };
-await mosaicTap(mosaicCell(mosaicMove.index));
-assert.deepEqual(await mosaicBoard(),mosaicMove.lift,'A touch lifts a matching group in one move');
-assert.equal(await mosaicCell(mosaicMove.destination).getAttribute('data-destination'),'true');
-await mosaicTap(mosaicCell(mosaicMove.destination));
-assert.deepEqual(await mosaicBoard(),mosaicMove.placed,'Tap matching destination to place a group');
-assert.equal(await page.evaluate(()=>window.rpcCalls.filter(name=>name.startsWith('claim_')).length),claimCallsBeforeMosaic,'Mosaic does not claim rewards');
-await page.locator('#mosaic-undo').click();assert.deepEqual(await mosaicBoard(),mosaicMove.lift);
-await page.locator('#mosaic-zoom').click();
-assert.equal(await page.locator('#mosaic-viewport').evaluate(n=>n.scrollWidth>n.clientWidth),true);
-assert.equal(await page.locator('#mosaic-viewport').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),true);
-await page.locator('#mosaic-zoom').click();
-await page.locator('#mosaic-groups').click();assert.match(await page.locator('#mosaic-groups').innerText(),/Single/);
-const singleIndex=await mosaicCells.evaluateAll(nodes=>nodes.findIndex(n=>n.dataset.state==='loose'));
-await mosaicTap(mosaicCell(singleIndex));
-const singleBoard=await mosaicBoard();
-assert.equal(singleBoard.filter((v,i)=>v!==mosaicMove.lift[i]).length,1);
-await page.locator('#mosaic-undo').click();assert.deepEqual(await mosaicBoard(),mosaicMove.lift);
-await page.locator('#mosaic-groups').click();
-await page.locator('#back-mosaic').click();await page.locator('#open-mosaic').click();
-assert.deepEqual(await mosaicBoard(),mosaicMove.lift);
+const vaultMove=async([from,to])=>{await vaultTap(vaultCell(from));assert.equal(await vaultCell(to).getAttribute('data-destination'),'true');await vaultTap(vaultCell(to));};
+const vaultState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.gem-vault.v1.')))));
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('11'));
+assert.equal(await vaultCells.count(),6);
+await page.locator('#tab-tasks').click();await page.evaluate(()=>window.vaultBalanceOffset=4);
+await page.locator('#tab-play').click();await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('15 🪙'));
+await page.evaluate(()=>{window.vaultBalanceOffset=0;document.dispatchEvent(new Event('visibilitychange'));});
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('11 🪙'));
+assert.equal(await page.locator('#vault-board .vault-gem:not([hidden])').count(),16);
+assert.ok(await page.locator('#vault-board').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Gem Vault must fit the phone');
+await vaultMove(vaultProof[0]);
+assert.deepEqual((await vaultState()).runs['vault-001'],[vaultProof[0]]);
+assert.equal(await vaultCell(vaultProof[0][1]).locator('.vault-gem:not([hidden])').count(),2,'One tap pair moves both exposed gems');
+await page.locator('#vault-undo').click();assert.deepEqual((await vaultState()).runs['vault-001'],[]);
+await vaultMove(vaultProof[0]);await page.locator('#vault-restart').click();assert.deepEqual((await vaultState()).runs['vault-001'],[]);
+await vaultMove(vaultProof[0]);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();
-await page.locator('#tab-play').click();await page.locator('#open-mosaic').click();
-assert.deepEqual(await mosaicBoard(),mosaicMove.lift,'Board and tray survive a reload');
-assert.equal(await page.locator('#mosaic-undo').isEnabled(),true);
-await page.locator('#mosaic-restart').click();assert.deepEqual(await mosaicBoard(),initialMosaic,'Restart retains the original scramble');
-await page.locator('#mosaic-undo').click();assert.deepEqual(await mosaicBoard(),mosaicMove.lift,'Undo restores the pre-restart board');
+await page.locator('#tab-play').click();await page.locator('#open-gem-vault').click();
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('11'));
+assert.deepEqual((await vaultState()).runs['vault-001'],[vaultProof[0]],'Local history resumes');
+await page.locator('#vault-boost').click();assert.equal(await page.locator('#vault-confirm').isVisible(),true);
+await page.locator('#vault-confirm-cancel').click();
+assert.equal(await vaultCells.count(),6,'Cancel does not buy anything');
+await page.evaluate(()=>window.vaultFailNextClaim=true);
+for(const move of vaultProof.slice(1))await vaultMove(move);
+await page.waitForFunction(()=>document.querySelector('#vault-reward').textContent.includes('pending sync'));
+assert.match(await page.locator('#vault-progress').innerText(),/Vault sorted/);
+assert.ok((await vaultState()).pending['vault-001'].length);
+await page.locator('#vault-retry').click();
+await page.waitForFunction(()=>document.querySelector('#vault-reward').textContent.includes('Reward earned'));
+assert.equal(await page.locator('#vault-balance').innerText(),'12 🪙 available');
+assert.deepEqual((await vaultState()).won,['vault-001']);
+await page.locator('#vault-restart').click();
+for(const move of vaultProof)await vaultMove(move);
+assert.match(await page.locator('#vault-progress').innerText(),/Vault sorted/);
+assert.equal(await page.locator('#vault-balance').innerText(),'12 🪙 available','Replay cannot duplicate the reward');
+await page.locator('#vault-next').click();
+assert.equal(await page.locator('#vault-level').inputValue(),'1');
+await page.locator('#vault-boost').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('7 🪙'));
+assert.equal(await vaultCells.count(),7);assert.equal(await page.locator('#vault-boost').isDisabled(),true);
+assert.deepEqual((await vaultState()).boosted,['vault-002']);
 for(const theme of ['light','dark']){
  await page.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
- const cell=mosaicCells.first();
- assert.ok(await cell.evaluate(node=>getComputedStyle(node).backgroundColor!=='rgb(248, 217, 120)'),'Artwork must not inherit generic button color');
- if(process.env.BEE_SCREENSHOT_DIR){fs.mkdirSync(process.env.BEE_SCREENSHOT_DIR,{recursive:true});await page.locator('#play-mosaic').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'mosaic-'+viewport.width+'-'+theme+'.png')});}
+ assert.ok(await vaultCell(0).evaluate(n=>getComputedStyle(n).backgroundImage.includes('gradient')),'Vault keeps its velvet appearance in both themes');
+ if(process.env.BEE_SCREENSHOT_DIR){fs.mkdirSync(process.env.BEE_SCREENSHOT_DIR,{recursive:true});await page.locator('#play-gem-vault').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'gem-vault-'+viewport.width+'-'+theme+'.png')});}
 }
-await page.evaluate(()=>{document.documentElement.dataset.theme='light';});
-const finishColor=await page.evaluate(async()=>{
- const {kaeMosaic:art}=await import('./js/mosaic-art.js');
- const key=Object.keys(localStorage).find(k=>k.startsWith('beehive.mosaic.v1.'));
- const saved=JSON.parse(localStorage.getItem(key));saved.board=art.target.slice();saved.board[0]=-1;saved.undo=[];
- localStorage.setItem(key,JSON.stringify(saved));return art.target[0];
-});
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();
-await page.locator('#tab-play').click();await page.locator('#open-mosaic').click();
-assert.equal(await mosaicCell(0).getAttribute('data-state'),'empty');
-await page.locator('#mosaic-tray [data-color="'+finishColor+'"]').click();
-await mosaicTap(mosaicCell(0));
-assert.match(await page.locator('#mosaic-progress').innerText(),/Kae restored/);
-assert.equal(await page.locator('#mosaic-grid [data-state="loose"]').count(),0);
-assert.deepEqual(await page.evaluate(()=>window.rpcCalls.filter(name=>name.startsWith('claim_'))),[]);
-await page.locator('#back-mosaic').click();
+await page.locator('#tab-play').click();await page.locator('#open-gem-vault').click();
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('7 🪙'));
+assert.equal(await vaultCells.count(),7,'Paid extra space resumes with server receipt');
+const secondProof=JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/gem-vault-solutions.json'),'utf8'))['vault-002'];
+await vaultMove(secondProof[0]);await page.locator('#vault-restart').click();
+assert.equal(await vaultCells.count(),7,'Free restart preserves purchased space');
+assert.equal(await page.locator('#vault-balance').innerText(),'7 🪙 available');
+assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Gem Vault never uses shared Play claims');
+await page.locator('#back-gem-vault').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.getByRole('button',{name:'Cancel Tea'}).waitFor();

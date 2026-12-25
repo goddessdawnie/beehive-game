@@ -64,6 +64,31 @@ try{
  }
  await a.query('rollback');
  console.log('PASS expanded Kaedoku catalog and authenticated one-time reward claims');
+ // Vault spending takes the same owner pet row lock used by care and the
+ // shop. Two concurrent five-coin purchases with only five coins cannot both
+ // succeed. This uses a dedicated disposable owner, never Dawn's ledger.
+ const vaultOwner=randomUUID();
+ await a.query('insert into auth.users values ($1)',[vaultOwner]);
+ await a.query('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values ($1,0,100,now())',[vaultOwner]);
+ await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,5,'fixture')",[vaultOwner]);
+ for(const client of [a,b]){
+  await client.query('begin');
+  await client.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);
+  await client.query('set local role authenticated');
+ }
+ const buy=(client,id)=>client.query("select public.gem_vault('buy',$1,null) v",[id]).then(r=>r.rows[0].v);
+ assert.equal((await buy(a,'vault-001')).charged,true);
+ const competing=buy(b,'vault-002').then(value=>({value}),error=>({error}));
+ await blocked(observer,b,a);
+ await a.query('commit');
+ const refused=await competing;assert.match(refused.error?.message||'',/Not enough coins/);
+ await b.query('rollback');
+ await a.query('begin');await a.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await a.query('set local role authenticated');
+ const duplicate=await buy(a,'vault-001');assert.equal(duplicate.charged,false);assert.equal(duplicate.balance,0);
+ await a.query('commit');
+ assert.deepEqual((await a.query("select coins_delta,reason from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%'",[vaultOwner])).rows,[{coins_delta:-5,reason:'gem_vault_space:vault-001'}]);
+ console.log('PASS Gem Vault concurrent spending, insufficient balance, and replay without double charge');
+
 
 
  // Scheduled dings reuse the bell worker without touching tasks, coins or Kae.
