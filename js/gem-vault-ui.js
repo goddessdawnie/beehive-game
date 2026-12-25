@@ -1,33 +1,45 @@
 import {levels} from './gem-vault-levels.js';
 import {GEMS,CAPACITY,completed,solved,replay,transfer,hasMoves} from './gem-vault.js';
+import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-generator.js';
 
-export function createGemVaultUI({el,request,storage=localStorage}){
+export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
  const grid=el('vault-board'), levelSelect=el('vault-level');
  let owner=null, generation=0, state=null, selected=-1, nodes=[], serverKnown=false;
- let balance=null, busy=false, confirmation=false, message='', warning='', opened=false;
- const byId=new Map(levels.map((level,index)=>[level.id,index]));
+ let balance=null, busy=false, generating=false, confirmation=false, message='', warning='', opened=false;
+ const originals=new Map(levels.map(level=>[level.id,level]));
+ const allLevels=(s=state)=>s?.generated?[...levels,s.generated]:levels;
+ const lookup=(id,s=state)=>originals.get(id)||(s?.generated?.id===id?s.generated:null);
+ const drawId=id=>typeof id==='string'&&/^draw-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
+ function validGenerated(g){
+  if(!g||!drawId(g.id)||!GRADES.includes(g.grade))return false;
+  const b=candidate(g.seed,g.grade,g.attempt);return b&&!b.some(completed)&&JSON.stringify(b)===JSON.stringify(g.board);
+ }
  levels.forEach((level,index)=>{
   const option=document.createElement('option');option.value=String(index);option.textContent='Vault '+(index+1)+' · '+level.grade;
   levelSelect.append(option);
  });
  const key=()=> 'beehive.gem-vault.v1.'+owner;
- const level=()=>levels[state.index];
+ const level=()=>allLevels()[state.index];
  const run=()=>state.runs[level().id]??[];
  const board=()=>replay(level(),run(),state.boosted.includes(level().id));
- const fresh=()=>({index:0,runs:{},pending:{},won:[],boosted:[]});
- const ids=list=>Array.isArray(list)?[...new Set(list.filter(id=>byId.has(id)))]:[];
+ const fresh=()=>({index:0,runs:{},pending:{},won:[],boosted:[],generated:null,draft:null,recent:[],drawGrade:'Tricky'});
+ const ids=(list,s=state)=>Array.isArray(list)?[...new Set(list.filter(id=>lookup(id,s)))]:[];
  function restore(){
   const s=fresh();
   try{
    const raw=JSON.parse(storage.getItem(key()));
    if(!raw)return s;
-   s.index=Number.isInteger(raw.index)&&levels[raw.index]?raw.index:0;
-   s.won=ids(raw.won);s.boosted=ids(raw.boosted);
+   s.generated=validGenerated(raw.generated)?raw.generated:null;
+   s.index=Number.isInteger(raw.index)&&allLevels(s)[raw.index]?raw.index:0;
+   s.recent=Array.isArray(raw.recent)?raw.recent.filter(f=>typeof f==='string'&&f.length<1000).slice(-20):[];
+   s.drawGrade=GRADES.includes(raw.drawGrade)?raw.drawGrade:'Tricky';
+   s.draft=raw.draft&&drawId('draw-'+raw.draft.id)&&GRADES.includes(raw.draft.grade)?raw.draft:null;
+   s.won=ids(raw.won,s);s.boosted=ids(raw.boosted,s);
    for(const [id,moves] of Object.entries(raw.runs??{})){
-    if(byId.has(id)&&replay(levels[byId.get(id)],moves,s.boosted.includes(id)))s.runs[id]=moves;
+    if(lookup(id,s)&&replay(lookup(id,s),moves,s.boosted.includes(id)))s.runs[id]=moves;
    }
    for(const [id,moves] of Object.entries(raw.pending??{})){
-    const restored=byId.has(id)&&replay(levels[byId.get(id)],moves,s.boosted.includes(id));
+    const restored=lookup(id,s)&&replay(lookup(id,s),moves,s.boosted.includes(id));
     if(restored&&solved(restored)&&!s.won.includes(id))s.pending[id]=moves;
    }
   }catch{warning='Local progress could not be loaded.';}
@@ -41,7 +53,7 @@ export function createGemVaultUI({el,request,storage=localStorage}){
  function setOwner(who){
   if(owner===who)return;
   generation++;owner=who;state=null;selected=-1;nodes=[];serverKnown=false;balance=null;
-  busy=false;confirmation=false;message='';warning='';opened=false;
+  busy=false;generating=false;confirmation=false;message='';warning='';opened=false;
   grid.replaceChildren();el('vault-status').textContent='';el('vault-reward').textContent='';
   el('vault-progress').textContent='';el('vault-balance').textContent='';
   if(!who)return;
@@ -69,6 +81,7 @@ export function createGemVaultUI({el,request,storage=localStorage}){
  function paint(){
   if(!state)return;
   const b=board(),current=level(),finished=solved(b),boost=state.boosted.includes(current.id),won=state.won.includes(current.id);
+  grid.dataset.wide=String(b.length>=9);
   ensureNodes(b.length);
   if(selected>=b.length||selected>=0&&(!b[selected].length||completed(b[selected])))selected=-1;
   b.forEach((stack,index)=>{
@@ -85,22 +98,31 @@ export function createGemVaultUI({el,request,storage=localStorage}){
   const n=b.filter(completed).length, colors=current.board.filter(stack=>stack.length).length;
   el('vault-progress').textContent=finished?'Vault sorted!':n+' / '+colors+' sets complete';
   el('vault-meter').max=colors;el('vault-meter').value=n;
-  levelSelect.value=String(state.index);
-  Array.from(levelSelect.options).forEach((option,i)=>{option.textContent='Vault '+(i+1)+' · '+levels[i].grade+(state.won.includes(levels[i].id)?' ✓':'');});
-  el('vault-undo').disabled=!run().length;
-  el('vault-restart').disabled=!run().length;
+  const available=allLevels();
+  if(levelSelect.options.length!==available.length){
+   while(levelSelect.options.length>levels.length)levelSelect.remove(levels.length);
+   if(state.generated){const option=document.createElement('option');option.value=String(levels.length);levelSelect.append(option);}
+  }
+  levelSelect.value=String(state.index);levelSelect.disabled=generating;
+  Array.from(levelSelect.options).forEach((option,i)=>{const l=available[i];option.textContent=(i<levels.length?'Vault '+(i+1):'Fresh vault')+' · '+l.grade+(state.won.includes(l.id)?' ✓':'');});
+  el('vault-new-grade').value=state.draft?.grade??state.drawGrade;
+  el('vault-new-grade').disabled=generating||!!state.draft;
+  el('vault-new').disabled=generating||busy||Object.keys(state.pending).length>0;
+  el('vault-new').textContent=generating?'Finding a solvable vault…':state.draft?'Resume new vault':'New vault';
+  el('vault-undo').disabled=generating||!run().length;
+  el('vault-restart').disabled=generating||!run().length;
   el('vault-next').hidden=!finished;
-  el('vault-next').disabled=state.index===levels.length-1&&state.won.length===levels.length;
-  el('vault-next').textContent=state.index===levels.length-1?'Choose next unsolved vault':'Next vault';
+  el('vault-next').disabled=generating||busy||Object.keys(state.pending).length>0;
+  el('vault-next').textContent=state.index>=levels.length-1?'New vault':'Next vault';
   el('vault-balance').textContent=balance===null?'Coins unavailable':balance+' 🪙 available';
-  el('vault-boost').disabled=busy||!serverKnown||boost||won||finished||balance<5;
+  el('vault-boost').disabled=generating||busy||!serverKnown||boost||won||finished||balance<5;
   el('vault-boost').textContent=boost?'Extra space unlocked':won?'Reward already earned':'Extra space · 5 🪙';
   el('vault-confirm').hidden=!confirmation;
-  el('vault-confirm-buy').disabled=busy||!serverKnown||balance<5||boost||won||finished;
+  el('vault-confirm-buy').disabled=generating||busy||!serverKnown||balance<5||boost||won||finished;
   const pending=Object.keys(state.pending).length;
   el('vault-retry').hidden=!pending||busy;
   el('vault-reward').textContent=won?'Reward earned · +1 🪙':finished?(pending?'Win saved; coin '+(busy?'recording…':'pending sync'):'Vault sorted!'):'Win a new vault · +1 🪙';
-  el('vault-status').textContent=finished?'His Lordship approves.':message||(!hasMoves(b)?'No useful moves remain. Undo, restart, or add space.':'Tap a compartment, then a matching or empty one.');
+  el('vault-status').textContent=generating?'Finding a verified, free-to-solve layout…':finished?(message||'His Lordship approves.'):message||(!hasMoves(b)?'No useful moves remain. Undo, restart, or add space.':'Tap a compartment, then a matching or empty one.');
   el('vault-save').textContent=warning;
  }
  function fly(from,to,b,result){
@@ -118,7 +140,7 @@ export function createGemVaultUI({el,request,storage=localStorage}){
   });
  }
  function tap(index){
-  if(!state||solved(board()))return;
+  if(!state||generating||solved(board()))return;
   confirmation=false;
   const b=board();
   if(selected===index){selected=-1;message='Selection cleared.';paint();return;}
@@ -140,25 +162,31 @@ export function createGemVaultUI({el,request,storage=localStorage}){
   }else if(b[index].length===0){message='Select gems first.';paint();}
  }
  function choose(index){
-  if(!state||!levels[index])return;
+  if(!state||generating||!allLevels()[index])return;
   state.index=index;selected=-1;confirmation=false;message='';save();paint();
  }
  async function sync(action='status',id=null,moves=null){
-  if(!owner||!state||busy)return false;
+  if(!owner||!state||busy||generating)return false;
+  if(action==='status')id=state.generated?.id??null;
   const who=owner, epoch=generation;busy=true;paint();
   let success=false;
   try{
    const data=await request({owner:who,action,id,moves});
    if(epoch!==generation)return false;
    if(!data||!Array.isArray(data.won)||!Array.isArray(data.boosted)||!Number.isFinite(Number(data.balance)))throw Error('Invalid vault receipt');
-   state.won=ids(data.won);
-   const boosts=ids(data.boosted);
+   // Server returns the bounded original receipts plus the requested
+   // generated receipt. Preserve cached current-generated state when an
+   // original level was the target of a buy/claim.
+   const gen=state.generated?.id;
+   const retain=(before,after)=>ids([...after,...(gen&&id!==gen&&before.includes(gen)?[gen]:[])]);
+   state.won=retain(state.won,data.won);
+   const boosts=retain(state.boosted,data.boosted);
    // Confirmed server receipts are authoritative. Keep a valid pre-boost run
    // even if a tampered local save asserted a nonexistent paid compartment.
-   for(const [id,path] of Object.entries(state.runs))if(!replay(levels[byId.get(id)],path,boosts.includes(id)))delete state.runs[id];
+   for(const [id,path] of Object.entries(state.runs))if(!replay(lookup(id),path,boosts.includes(id)))delete state.runs[id];
    state.boosted=boosts;
    for(const id of Object.keys(state.pending)){
-    const b=replay(levels[byId.get(id)],state.pending[id],boosts.includes(id));
+    const b=replay(lookup(id),state.pending[id],boosts.includes(id));
     if(state.won.includes(id)||!b||!solved(b))delete state.pending[id];
    }
    balance=Number(data.balance);serverKnown=true;
@@ -178,25 +206,60 @@ export function createGemVaultUI({el,request,storage=localStorage}){
   return success;
  }
  async function drain(){
-  if(!state||busy)return;
+  if(!state||busy||generating)return;
   const id=Object.keys(state.pending).find(id=>!state.won.includes(id));
   if(id&&await sync('claim',id,state.pending[id]))void drain();
  }
  async function refresh(){
   if(await sync())void drain();
  }
+ async function newVault(){
+  if(!state||busy||generating||Object.keys(state.pending).length)return;
+  if(!state.draft){
+   const old=state.generated;
+   if(old&&!state.won.includes(old.id)&&((state.runs[old.id]?.length??0)>0||state.boosted.includes(old.id))&&
+    !window.confirm('Replace this unfinished fresh vault? Its progress and any extra space will not carry over. Original vaults stay saved.'))return;
+   state.draft={id:crypto.randomUUID(),grade:state.drawGrade};save();
+  }
+  const draft=state.draft,who=owner,epoch=generation;generating=true;selected=-1;confirmation=false;message='';paint();
+  try{
+   let data=await requestDraw({owner:who,id:draft.id,grade:draft.grade});
+   if(epoch!==generation)return;
+   if(data?.id!=='draw-'+draft.id||data.grade!==draft.grade)throw Error('Invalid vault reservation');
+   if(!data.board){
+    const result=await generateCandidate(data.seed,draft.grade,state.recent,()=>epoch===generation);
+    if(epoch!==generation)return;
+    if(!result){state.draft=null;save();throw Error('No verified layout in this draw; try a new vault');}
+    data=await requestDraw({owner:who,id:draft.id,grade:draft.grade,attempt:result.attempt,moves:result.proof});
+   }
+   if(epoch!==generation)return;
+   if(data?.id!=='draw-'+draft.id||data.grade!==draft.grade||!validGenerated(data))throw Error('Vault was not verified');
+   const old=state.generated?.id;
+   if(old){delete state.runs[old];delete state.pending[old];state.won=state.won.filter(id=>id!==old);state.boosted=state.boosted.filter(id=>id!==old);}
+   state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board};
+   const signature=fingerprint(data.board);
+   state.recent=[...state.recent.filter(f=>f!==signature),signature].slice(-20);
+   state.draft=null;state.index=levels.length;message='';selected=-1;save();
+  }catch(error){
+   if(epoch!==generation)return;
+   message='New vault unavailable: '+(error.message||'try again')+'.';warning=message;
+  }finally{
+   if(epoch===generation){generating=false;paint();void refresh();}
+  }
+ }
  function open(){
   if(!owner||!state)return;
   opened=true;paint();void refresh();
  }
  levelSelect.onchange=()=>choose(Number(levelSelect.value));
- el('vault-undo').onclick=()=>{if(!run().length)return;state.runs[level().id]=run().slice(0,-1);selected=-1;confirmation=false;message='Last move undone.';save();paint();};
- el('vault-restart').onclick=()=>{if(!state)return;state.runs[level().id]=[];selected=-1;confirmation=false;message='Vault reset. Any purchased extra space remains.';save();paint();};
+ el('vault-undo').onclick=()=>{if(!state||generating||!run().length)return;state.runs[level().id]=run().slice(0,-1);selected=-1;confirmation=false;message='Last move undone.';save();paint();};
+ el('vault-restart').onclick=()=>{if(!state||generating)return;state.runs[level().id]=[];selected=-1;confirmation=false;message='Vault reset. Any purchased extra space remains.';save();paint();};
  el('vault-next').onclick=()=>{
-  if(!state)return;
-  const next=state.index+1<levels.length?state.index+1:levels.findIndex(l=>!state.won.includes(l.id));
-  if(next>=0)choose(next);
+  if(!state||generating||el('vault-next').disabled)return;
+  if(state.index+1<levels.length)choose(state.index+1);else void newVault();
  };
+ el('vault-new-grade').onchange=()=>{if(!state||generating||state.draft)return;state.drawGrade=el('vault-new-grade').value;save();};
+ el('vault-new').onclick=()=>void newVault();
  el('vault-boost').onclick=()=>{if(!state||el('vault-boost').disabled)return;confirmation=true;paint();};
  el('vault-confirm-cancel').onclick=()=>{confirmation=false;paint();};
  el('vault-confirm-buy').onclick=()=>{if(!state||!confirmation||el('vault-confirm-buy').disabled)return;const id=level().id;void sync('buy',id).then(ok=>{if(ok)void drain();});};

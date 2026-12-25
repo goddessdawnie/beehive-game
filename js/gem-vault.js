@@ -8,7 +8,8 @@ export const GEMS=Object.freeze([
  {name:'Amethyst',hex:'#ba6cf4',shade:'#6d269f',light:'#f3d3ff',shape:'oval'},
  {name:'Coral',hex:'#ff843c',shade:'#ad411c',light:'#ffe0ba',shape:'hex'},
  {name:'Pearl',hex:'#e7f0ed',shade:'#7a969e',light:'#ffffff',shape:'oct'},
- {name:'Turquoise',hex:'#26d2d3',shade:'#10747d',light:'#c8ffff',shape:'kite'}
+ {name:'Turquoise',hex:'#26d2d3',shade:'#10747d',light:'#c8ffff',shape:'kite'},
+ {name:'Peridot',hex:'#b2d83b',shade:'#647d13',light:'#f5ffc0',shape:'oval'}
 ]);
 export const completed=stack=>stack.length===CAPACITY&&stack.every(c=>c===stack[0]);
 export const solved=board=>board.every(stack=>!stack.length||completed(stack));

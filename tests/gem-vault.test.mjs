@@ -35,3 +35,24 @@ test('extra slot is an additive entitlement and proof cannot move into one that 
  assert.equal(hasMoves([[0,1,0,1],[1,0,1,0]]),false);
  assert.equal(hasMoves([[0,1,0,1],[1,0,1,0],[]]),true);
 });
+
+test('seeded generation produces varied verified boards in every tier and preserves colors',async()=>{
+ const {GRADES,findCandidate,candidate,fingerprint,generateCandidate}=await import('../js/gem-vault-generator.js');
+ const signatures=[];
+ for(const grade of GRADES)for(const seed of [12345,987654321,4294967295,19048251]){
+  const result=findCandidate(seed,grade,signatures.slice(-20));
+  assert.ok(result,grade+': '+seed);
+  assert.deepEqual(result.board,candidate(seed,grade,result.attempt));
+  assert.ok(!result.board.some(completed));
+  assert.ok(solved(replay(result,result.proof,false)));
+  const counts=new Map();for(const c of result.board.flat())counts.set(c,(counts.get(c)||0)+1);
+  assert.ok([...counts.values()].every(n=>n===4));assert.ok([...counts.keys()].every(c=>GEMS[c]));
+  assert.equal(result.board.filter(s=>!s.length).length,['Fiendish','Diabolical'].includes(grade)?1:2);
+  assert.equal(counts.size,grade==='Gentle'?4:grade==='Classic'?5:grade==='Diabolical'?9:6+seed%3);
+  assert.ok(!signatures.includes(result.signature));signatures.push(result.signature);
+  const perm=result.board.map(s=>s.map(c=>(c+4)%9)).reverse();assert.equal(fingerprint(perm),result.signature);
+ }
+ assert.equal(candidate(0,'Tricky',4096),null);
+ const a=findCandidate(555,'Tricky'),b=await generateCandidate(555,'Tricky',[a.signature]);assert.notEqual(a.signature,b.signature,'Recent equivalent layout skipped');
+ assert.equal(await generateCandidate(555,'Tricky',[],()=>false),null);
+});
