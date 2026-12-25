@@ -362,3 +362,48 @@ test('Gem Vault uses private exact proof, one win and one optional paid slot per
  }finally{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
  assert.deepEqual(await q("select coins_delta,reason from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%' order by coins_delta",[vaultOwner]),[{coins_delta:-5,reason:'gem_vault_space:'+id},{coins_delta:1,reason:'gem_vault_win:'+id}]);
 });
+
+test('procedural Gem Vault server reconstructs the shuffle, gates pending/foreign IDs and preserves exactly-once receipts',async()=>{
+ const {GRADES,candidate,findCandidate}=await import('../js/gem-vault-generator.js');
+ const owner1=randomUUID(),owner2=randomUUID(),draw=randomUUID(),draw2=randomUUID();
+ await q('insert into auth.users values ($1),($2)',[owner1,owner2]);
+ await q('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values ($1,0,100,now()),($2,0,100,now())',[owner1,owner2]);
+ await q("insert into public.reward_ledger(owner_id,coins_delta,reason) values ($1,15,'test_fixture')",[owner1]);
+ for(const grade of GRADES)for(const seed of [0,12345,4294967295])for(const attempt of [0,13,4095]){
+  const [{board}]=await q('select bee.gem_vault_candidate_v1($1,$2,$3) board',[seed,grade,attempt]);
+  assert.deepEqual(board,candidate(seed,grade,attempt),grade+' deterministic SQL/JS parity');
+ }
+ const issue=(id,grade='Tricky',attempt=null,moves=null)=>q('select public.gem_vault_draw($1,$2,$3,$4::jsonb) v',[id,grade,attempt,moves===null?null:JSON.stringify(moves)]).then(x=>x[0].v);
+ const call=(action,id=null,moves=null)=>q('select public.gem_vault($1,$2,$3::jsonb) v',[action,id,moves===null?null:JSON.stringify(moves)]).then(x=>x[0].v);
+ await db.exec('set role anon');await assert.rejects(issue(draw),/permission denied/);await db.exec('reset role; set role authenticated');
+ await q("select set_config('request.jwt.claim.sub',$1,false)",[owner1]);
+ try{
+  const reserved=await issue(draw);assert.equal(reserved.id,'draw-'+draw);assert.equal(reserved.board,null);assert.deepEqual(await issue(draw),reserved);
+  await assert.rejects(issue(draw,'Fiendish'),/Unknown vault draw/);
+  await assert.rejects(call('buy',reserved.id),/Unknown vault/);
+  await assert.rejects(call('claim',reserved.id,[]),/Unknown vault/);
+  await assert.rejects(issue(draw,'Tricky',4096,[]),/Invalid vault candidate/);
+  const result=findCandidate(reserved.seed,'Tricky');assert.ok(result);
+  await assert.rejects(issue(draw,'Tricky',result.attempt,[[0,1]]),/no verified free solution/);
+  const issued=await issue(draw,'Tricky',result.attempt,result.proof);assert.deepEqual(issued.board,result.board);
+  assert.deepEqual(await issue(draw),issued);assert.deepEqual(await issue(draw,'Tricky',result.attempt,result.proof),issued);
+  const reserved2=await issue(draw2,'Classic'),result2=findCandidate(reserved2.seed,'Classic');
+  const issued2=await issue(draw2,'Classic',result2.attempt,result2.proof);
+  assert.deepEqual((await call('status')).won,[]);assert.equal((await call('status')).balance,15);
+  assert.equal((await call('buy',issued.id)).balance,10);assert.equal((await call('buy',issued.id)).charged,false);
+  assert.equal((await call('claim',issued.id,result.proof)).balance,11);
+  assert.equal((await call('claim',issued.id,result.proof)).awarded,false);
+  assert.equal((await call('claim',issued2.id,result2.proof)).balance,12);
+  assert.deepEqual((await call('status',issued.id)).won,[issued.id]);assert.deepEqual((await call('status',issued2.id)).won,[issued2.id]);
+  assert.deepEqual((await call('status')).won,[],'Unbounded generated history is not returned on every status');
+  assert.equal((await q('select public.play_claims_today() v'))[0].v,0);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[owner2]);
+  await assert.rejects(issue(draw),/Unknown vault draw/);
+  await assert.rejects(call('buy',issued.id),/Unknown vault/);await assert.rejects(call('claim',issued.id,result.proof),/Unknown vault/);
+  assert.deepEqual((await call('status',issued.id)).won,[]);
+  await assert.rejects(q('select * from bee.gem_vault_catalog'),/permission denied/);
+  await assert.rejects(q("select bee.gem_vault_candidate_v1(1,'Tricky',0)"),/permission denied/);
+ }finally{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
+ assert.equal((await q("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%'",[owner1]))[0].n,3);
+ assert.equal((await q("select count(*)::int n from bee.gem_vault_catalog where owner_id is null"))[0].n,38);
+});

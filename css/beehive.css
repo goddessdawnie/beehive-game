@@ -85,10 +85,14 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 #play-gem-vault h2 {margin:10px 0}
 .vault-level-row select {margin:0;flex:1;min-width:0;max-width:240px}
 .vault-progress-row {margin-top:12px}
+.vault-new-row {display:flex;gap:8px;align-items:center;margin-top:8px}
+.vault-new-row select,.vault-new-row button {margin:0;min-width:0;min-height:42px;flex:1}
+.vault-new-row button {font-size:.90rem}
 #vault-meter {width:110px;height:12px;accent-color:#ae70d2}
 .vault-instructions {font-size:.85rem;line-height:1.4;margin:7px 0 10px}
 #vault-board {display:flex;flex-wrap:wrap;justify-content:center;gap:9px;padding:10px 7px;border-radius:12px;background:radial-gradient(ellipse at 50% 28%,#463656,#21192f 78%);border:2px solid #796249;max-width:560px;margin:auto;box-sizing:border-box}
 #vault-board .vault-compartment {box-sizing:border-box;position:relative;display:flex;flex-direction:column-reverse;align-items:center;gap:2px;flex:0 0 calc((100% - 27px)/4);min-width:0;max-width:114px;height:clamp(132px,38vw,184px);padding:5px 4px 8px;margin:0;border:2px solid #977b56;border-radius:12px;background:linear-gradient(120deg,#20172d,#372640 42%,#261b31);box-shadow:0 2px 6px #130c21aa,inset 0 0 0 2px #0003;touch-action:manipulation;transition:border-color .15s,transform .15s,box-shadow .15s}
+#vault-board[data-wide="true"] .vault-compartment {flex-basis:calc((100% - 36px)/5)}
 #vault-board .vault-compartment[data-complete="true"] {border-color:#e6bd63;background:linear-gradient(145deg,#5c4b38,#332738);box-shadow:0 0 10px #fbc95d45,inset 0 0 0 2px #e3b26b50}
 #vault-board .vault-compartment[data-selected="true"] {border-color:#f5da93;box-shadow:0 0 0 2px #e7b74b,0 5px 12px #0008;transform:translateY(-4px)}
 #vault-board .vault-compartment[data-destination="true"] {border-color:#efffc9;box-shadow:0 0 0 1px #efffc9,inset 0 0 12px #cbff8d22}
@@ -116,4 +120,5 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 #vault-save {font-size:.8rem;margin:6px 0 0}
 #vault-save:empty {display:none}
 @media(max-width:360px){#play-gem-vault{padding:8px}#vault-board{gap:6px;padding:8px 5px}#vault-board .vault-compartment{flex-basis:calc((100% - 18px)/4);padding-inline:3px}}
+@media(max-width:360px){#vault-board[data-wide="true"] .vault-compartment{flex-basis:calc((100% - 24px)/5)}}
 @media(prefers-reduced-motion:reduce){#vault-board .vault-compartment{transition:none}.vault-celebrate{animation:none}}

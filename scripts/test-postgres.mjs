@@ -88,6 +88,27 @@ try{
  await a.query('commit');
  assert.deepEqual((await a.query("select coins_delta,reason from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%'",[vaultOwner])).rows,[{coins_delta:-5,reason:'gem_vault_space:vault-001'}]);
  console.log('PASS Gem Vault concurrent spending, insufficient balance, and replay without double charge');
+ // A duplicated generation request must return one immutable server seed.
+ // Registration retries are likewise safe even after a lost response.
+ const drawId=randomUUID();
+ for(const client of [a,b]){
+  await client.query('begin');
+  await client.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);
+  await client.query('set local role authenticated');
+ }
+ const draw=(client,attempt=null,moves=null)=>client.query("select public.gem_vault_draw($1,'Tricky',$2,$3::jsonb) v",[drawId,attempt,moves===null?null:JSON.stringify(moves)]).then(r=>r.rows[0].v);
+ const reserved=await draw(a);const duplicateDraw=draw(b);await blocked(observer,b,a);
+ await a.query('commit');assert.deepEqual(await duplicateDraw,reserved);await b.query('commit');
+ const {findCandidate}=await import('../js/gem-vault-generator.js');const candidate=findCandidate(reserved.seed,'Tricky');
+ assert.ok(candidate);
+ await a.query('begin');await a.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await a.query('set local role authenticated');
+ const generated=await draw(a,candidate.attempt,candidate.proof);assert.deepEqual(generated.board,candidate.board);
+ assert.deepEqual(await draw(a),generated);
+ const win=await a.query("select public.gem_vault('claim',$1,$2::jsonb) v",[generated.id,JSON.stringify(candidate.proof)]);
+ assert.equal(win.rows[0].v.balance,1);assert.equal(win.rows[0].v.awarded,true);
+ await a.query('commit');
+ console.log('PASS concurrent generated seed reservation, registration and verified reward');
+
 
 
 
