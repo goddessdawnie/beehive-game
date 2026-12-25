@@ -646,6 +646,9 @@ if(viewport.width<500){
  for(let i=7;i<=11;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'1');
  await page.locator('#kaedoku-undo').click();
  for(let i=7;i<=11;i++)assert.equal(await kCell(i).getAttribute('data-mark'),'0');
+ // Restore the history as well as the visible board before testing resume/new puzzle.
+ for(let i=0;i<3;i++)await page.locator('#kaedoku-undo').click();
+ assert.equal(await kCell(7).getAttribute('data-mark'),'0');
  await cdp.detach();
 }
 await kCell(6).focus();await page.keyboard.press('Space');assert.equal(await kCell(6).getAttribute('data-mark'),'1');
@@ -653,6 +656,7 @@ await page.locator('#kaedoku-undo').click();
 await page.locator('#back-kaedoku').click();await page.locator('#open-kaedoku').click();
 assert.equal(await kaedokuCell.getAttribute('data-mark'),'1');
 await page.locator('#kaedoku-undo').click();
+assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-size').selectOption('9');await page.locator('#kaedoku-new').click();
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),81);
 assert.ok(await page.locator('#kaedoku-grid').evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),'Kaedoku must not overflow the viewport');
