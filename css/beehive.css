@@ -73,36 +73,47 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 #kaedoku-grid .kaedoku-cell[aria-label*="conflicting"] {box-shadow:inset 0 0 0 3px #a31e28}
 #kaedoku-grid .kaedoku-cell:focus-visible {outline:3px solid #1c3856;outline-offset:-4px;z-index:1}
 
-/* Kae Mosaic: a flat finished picture, raised loose beads, and recessed
-   empty slots. Keep the artwork palette independent of the app theme. */
-#play-mosaic {min-width:0;padding:12px}
-#panel-play:has(#play-mosaic:not(.hidden)) #play-claim-budget {display:none}
-.mosaic-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
-.mosaic-heading h2 {margin:0 0 6px;font-size:1.4rem}
-#mosaic-preview {width:108px;height:auto;aspect-ratio:32/22;image-rendering:pixelated;border-radius:6px;border:1px solid #9b7c85;flex:none}
-#mosaic-meter {display:block;width:min(100%,220px);height:9px;margin-top:6px;accent-color:#9563a2}
-.mosaic-instructions {font-size:.88rem;line-height:1.4;margin:6px 0 10px}
-.mosaic-toolbar {display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.mosaic-toolbar button {min-height:42px;min-width:58px;padding:7px 10px;margin:0;font-size:.9rem;flex:1}
-.mosaic-toolbar button[aria-pressed="true"] {outline:2px solid #9563a2;outline-offset:-3px}
-#mosaic-viewport {overflow:auto;max-width:100%;border:2px solid #796b80;border-radius:7px;background:#31263a}
-#mosaic-viewport.mosaic-zoomed {max-height:48vh;overscroll-behavior:contain}
-#mosaic-grid {display:grid;grid-template-columns:repeat(var(--mosaic-width,32),minmax(0,1fr));width:100%;max-width:640px;margin:auto;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.mosaic-zoomed #mosaic-grid {width:var(--mosaic-zoom-width,768px);max-width:none;margin:0}
-#mosaic-grid .mosaic-cell {position:relative;display:block;aspect-ratio:1;box-sizing:border-box;min-width:0;min-height:0;border:0;border-radius:0;padding:0;margin:0;background:var(--pixel-color);color:transparent;text-shadow:none;touch-action:manipulation}
-#mosaic-grid .mosaic-cell[data-state="fixed"] {cursor:default}
-#mosaic-grid .mosaic-cell[data-state="loose"] {border-radius:20%;box-shadow:inset 0 1px 1px #ffffff95,inset 0 -1px 1px #0008;outline:1px solid #20182b80;outline-offset:-1px}
-#mosaic-grid .mosaic-cell[data-state="empty"] {background:color-mix(in srgb,var(--pixel-color) 47%,#e9e0d7);box-shadow:inset 0 0 0 1px #30283b55;cursor:default}
-#mosaic-grid .mosaic-cell[data-state="empty"]::after {content:"";position:absolute;inset:28%;border-radius:50%;background:var(--pixel-color);opacity:.8}
-#mosaic-grid .mosaic-cell[data-destination="true"] {outline:2px solid #fff;outline-offset:-2px;box-shadow:inset 0 0 0 3px #170e23;z-index:1;cursor:pointer}
-#mosaic-grid .mosaic-cell:focus-visible {outline:2px dashed #ffcc33;outline-offset:-2px;z-index:2}
-.mosaic-tray-heading {display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:12px 0 6px}
-#mosaic-tray {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
-#mosaic-tray .mosaic-swatch {display:flex;align-items:center;justify-content:center;gap:3px;min-height:43px;min-width:0;margin:0;padding:4px;border-radius:8px;background:#ede3dc;color:#322837;border:1px solid #aa969e;font-size:.85rem;font-variant-numeric:tabular-nums}
-#mosaic-tray .mosaic-swatch:disabled {opacity:.45;cursor:default}
-#mosaic-tray .mosaic-swatch[aria-pressed="true"] {background:#e4cbf0;border-color:#774199;outline:2px solid #774199;outline-offset:-2px;font-weight:700}
-.mosaic-chip {width:15px;height:15px;flex:none;border-radius:4px;border:1px solid #513c55;box-shadow:inset 0 1px 1px #fff6}
-.mosaic-status {min-height:2.5em;font-size:.9rem;margin:10px 0 0}
-#mosaic-save:empty {display:none}
-.mosaic-footnote {margin:4px 0 0;font-size:.8rem}
-@media(max-width:360px){#play-mosaic{padding:8px}.mosaic-chip{width:12px;height:12px}#mosaic-tray .mosaic-swatch{gap:2px;font-size:.78rem;padding:3px}.mosaic-toolbar button{padding:7px 5px}}
+
+/* Gem Vault — original faceted jewelry and velvet compartments. Keep the
+   play area's color palette independent of the app's light/dark chrome. */
+#play-gem-vault {min-width:0;padding:12px}
+#panel-play:has(#play-gem-vault:not(.hidden)) #play-claim-budget {display:none}
+#play-gem-vault [hidden] {display:none!important}
+.vault-top,.vault-progress-row,.vault-level-row {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.vault-top button {margin:0}
+.vault-balance {font-size:.86rem;font-variant-numeric:tabular-nums}
+#play-gem-vault h2 {margin:10px 0}
+.vault-level-row select {margin:0;flex:1;min-width:0;max-width:240px}
+.vault-progress-row {margin-top:12px}
+#vault-meter {width:110px;height:12px;accent-color:#ae70d2}
+.vault-instructions {font-size:.85rem;line-height:1.4;margin:7px 0 10px}
+#vault-board {display:flex;flex-wrap:wrap;justify-content:center;gap:9px;padding:10px 7px;border-radius:12px;background:radial-gradient(ellipse at 50% 28%,#463656,#21192f 78%);border:2px solid #796249;max-width:560px;margin:auto;box-sizing:border-box}
+#vault-board .vault-compartment {box-sizing:border-box;position:relative;display:flex;flex-direction:column-reverse;align-items:center;gap:2px;flex:0 0 calc((100% - 27px)/4);min-width:0;max-width:114px;height:clamp(132px,38vw,184px);padding:5px 4px 8px;margin:0;border:2px solid #977b56;border-radius:12px;background:linear-gradient(120deg,#20172d,#372640 42%,#261b31);box-shadow:0 2px 6px #130c21aa,inset 0 0 0 2px #0003;touch-action:manipulation;transition:border-color .15s,transform .15s,box-shadow .15s}
+#vault-board .vault-compartment[data-complete="true"] {border-color:#e6bd63;background:linear-gradient(145deg,#5c4b38,#332738);box-shadow:0 0 10px #fbc95d45,inset 0 0 0 2px #e3b26b50}
+#vault-board .vault-compartment[data-selected="true"] {border-color:#f5da93;box-shadow:0 0 0 2px #e7b74b,0 5px 12px #0008;transform:translateY(-4px)}
+#vault-board .vault-compartment[data-destination="true"] {border-color:#efffc9;box-shadow:0 0 0 1px #efffc9,inset 0 0 12px #cbff8d22}
+#vault-board .vault-compartment:focus-visible {outline:3px dotted #fff;outline-offset:2px}
+.vault-compartment-top {position:absolute;top:0;right:2px;color:#f8e6ae;font-size:.8rem;z-index:1;font-weight:800;line-height:1}
+.vault-slot {position:relative;display:grid;place-items:center;width:min(100%,41px);flex:1 1 0;min-height:0;border-radius:7px;background:#130e20a0;box-shadow:inset 0 1px 3px #0006}
+.vault-slot[data-exposed="true"] {background:#e3bd4a35;box-shadow:0 0 6px #fbeeaa70}
+.vault-gem {display:block;width:min(94%,38px);height:88%;min-height:0;aspect-ratio:1;max-height:40px;filter:drop-shadow(0 2px 1px #0008);clip-path:polygon(20% 5%,80% 5%,97% 32%,88% 76%,50% 98%,12% 76%,3% 32%);background:conic-gradient(from 0deg at 50% 47%,var(--gem-light) 0deg,var(--gem-color) 48deg,var(--gem-shade) 92deg,var(--gem-color) 146deg,var(--gem-shade) 180deg,var(--gem-color) 228deg,var(--gem-light) 305deg,var(--gem-color) 360deg);position:relative}
+.vault-gem::after {content:"";position:absolute;inset:19% 23% 28%;clip-path:polygon(18% 0,82% 0,100% 36%,50% 100%,0 36%);background:linear-gradient(145deg,var(--gem-light),var(--gem-color) 48%,var(--gem-shade));box-shadow:inset 0 1px 2px #fff7}
+.vault-gem[data-shape="kite"] {clip-path:polygon(50% 0,100% 45%,50% 100%,0 45%)}
+.vault-gem[data-shape="hex"] {clip-path:polygon(25% 2%,75% 2%,100% 50%,75% 98%,25% 98%,0 50%)}
+.vault-gem[data-shape="oval"] {clip-path:ellipse(46% 49% at 50% 50%)}
+.vault-gem[data-shape="heart"] {clip-path:polygon(50% 12%,68% 1%,88% 5%,100% 24%,96% 48%,50% 98%,4% 48%,0 24%,12% 5%,32% 1%)}
+.vault-gem[hidden] {display:none!important}
+.vault-flight {filter:drop-shadow(0 4px 5px #17101dcc)}
+.vault-celebrate {animation:vault-celebrate .55s ease-out}
+@keyframes vault-celebrate {30%{scale:1.06;box-shadow:0 0 18px #fff3a8}100%{scale:1}}
+.vault-status {font-size:.86rem;min-height:2.5em;margin:9px 0 3px;text-align:center}
+.vault-toolbar {display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.vault-toolbar button {padding:8px 6px;margin:0;min-height:43px;flex:1;font-size:.86rem}
+#vault-confirm {margin:9px 0;padding:10px;border:1px solid #b68a38;border-radius:9px}
+#vault-confirm p {margin:0 0 5px;font-size:.9rem}
+.vault-reward {font-weight:650;margin:12px 0 5px;text-align:center}
+#vault-next {width:100%;margin:4px 0;min-height:45px;font-weight:700}
+#vault-save {font-size:.8rem;margin:6px 0 0}
+#vault-save:empty {display:none}
+@media(max-width:360px){#play-gem-vault{padding:8px}#vault-board{gap:6px;padding:8px 5px}#vault-board .vault-compartment{flex-basis:calc((100% - 18px)/4);padding-inline:3px}}
+@media(prefers-reduced-motion:reduce){#vault-board .vault-compartment{transition:none}.vault-celebrate{animation:none}}

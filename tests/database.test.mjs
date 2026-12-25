@@ -326,3 +326,39 @@ test('Kaedoku rewards validate server catalog, require auth, replay safely and n
  }finally{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
  assert.equal(await count(),before+2);
 });
+
+test('Gem Vault uses private exact proof, one win and one optional paid slot per owner and vault',async()=>{
+ const vaultOwner=randomUUID(), second=randomUUID();
+ const proof=JSON.parse(await readFile(new URL('./fixtures/gem-vault-solutions.json',import.meta.url)));
+ const {levels}=await import('../js/gem-vault-levels.js');
+ const id=levels[0].id,id2=levels[1].id;
+ await q('insert into auth.users values ($1),($2)',[vaultOwner,second]);
+ await q('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values ($1,1,100,now()),($2,0,100,now())',[vaultOwner,second]);
+ await q("insert into public.reward_ledger(owner_id,coins_delta,reason) values ($1,10,'test_fixture')",[vaultOwner]);
+ for(const level of levels){
+  const row=(await q('select bee.gem_vault_proof(board,$2::jsonb,false) ok from bee.gem_vault_catalog where level_id=$1',[level.id,JSON.stringify(proof[level.id])]))[0];
+  assert.equal(row.ok,true,level.id+' SQL/JS rules agree');
+ }
+ const call=(action,id=null,moves=null)=>q('select public.gem_vault($1,$2,$3::jsonb) value',[action,id,moves===null?null:JSON.stringify(moves)]).then(r=>r[0].value);
+ await db.exec('set role anon');await assert.rejects(call('status'),/permission denied/);await db.exec('reset role; set role authenticated');
+ await q("select set_config('request.jwt.claim.sub',$1,false)",[vaultOwner]);
+ try{
+  const start=await call('status');assert.equal(start.balance,5);assert.deepEqual(start.won,[]);
+  await assert.rejects(call('buy','unknown'),/Unknown vault/);
+  await assert.rejects(call('claim',id,[]),/Not a valid completed vault/);
+  await assert.rejects(call('claim',id,[[0,6]]),/Not a valid completed vault/);
+  await assert.rejects(q('select * from bee.gem_vault_receipts'),/permission denied/);
+  await assert.rejects(q('select * from bee.gem_vault_catalog'),/permission denied/);
+  const buy=await call('buy',id);assert.equal(buy.charged,true);assert.equal(buy.balance,0);assert.deepEqual(buy.boosted,[id]);
+  const retry=await call('buy',id);assert.equal(retry.charged,false);assert.equal(retry.balance,0);
+  await assert.rejects(call('buy',id2),/Not enough coins/);
+  const win=await call('claim',id,proof[id]);assert.equal(win.awarded,true);assert.equal(win.balance,1);assert.deepEqual(win.won,[id]);
+  const repeat=await call('claim',id,proof[id]);assert.equal(repeat.awarded,false);assert.equal(repeat.balance,1);
+  assert.equal((await q('select public.play_claims_today() v'))[0].v,0);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[second]);
+  assert.deepEqual((await call('status')).boosted,[]);assert.deepEqual((await call('status')).won,[]);
+  await assert.rejects(call('buy',id),/Not enough coins/);
+  assert.equal((await call('claim',id,proof[id])).awarded,true);
+ }finally{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");}
+ assert.deepEqual(await q("select coins_delta,reason from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%' order by coins_delta",[vaultOwner]),[{coins_delta:-5,reason:'gem_vault_space:'+id},{coins_delta:1,reason:'gem_vault_win:'+id}]);
+});

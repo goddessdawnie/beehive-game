@@ -1,5 +1,5 @@
 // Executable games are installed in source, never loaded from database-provided URLs.
-export const installedGames = Object.freeze(['three', 'wordle', 'sudoku', 'wumpus', '2048', 'kaedoku', 'mosaic']);
+export const installedGames = Object.freeze(['three', 'wordle', 'sudoku', 'wumpus', '2048', 'kaedoku', 'gem-vault']);
 export function enabledGames(records) {
   const disabled = new Set(records.filter(row => row.enabled === false).map(row => row.game_key));
   return new Set(installedGames.filter(key => !disabled.has(key)));
