@@ -1,7 +1,7 @@
 import {conflicts, isSolved, sizes,solve} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
 import {hintFor,rewardCoins,territoryNames} from './kaedoku-logic.js';
-import {canonicalLayout,tierForDraw,validateGenerated} from './kaedoku-generate.js';
+import {canonicalLayout,tierForDraw,validateGenerated,hasBalancedTerritories} from './kaedoku-generate.js';
 import {generateInWorker} from './kaedoku-draw.js';
 export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, claimReward=async()=>{throw Error('Reward service unavailable')}}){
   let owner=null, state=null, undo=[], gesture=null, hintKey='',hintLevel=0,hintLayers=[];
@@ -78,21 +78,19 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     let result=null;
     try{result=await generate({n,tier,seed,recent,blocked});}catch{}
     if(owner!==who||token!==generation)return;
-    const validated=result?.tier===tier?checkedGenerated(n,result.layout):null;
+    const validated=result?.tier===tier&&hasBalancedTerritories(n,result.layout)?checkedGenerated(n,result.layout):null;
     resetHint();
     if(validated&&validated.tier===tier&&!blocked.includes(validated.id.slice(('g1:'+n+':').length))){
       state={n,generated:{layout:result.layout,id:validated.id,tier},marks:Array(n*n).fill(0)};
       el('kaedoku-generation').textContent='';
     }else{
       const seen=Array.isArray(meta.seen[n])?meta.seen[n]:[];
-      const all=puzzleGrades[n].map((_,i)=>i),unseen=all.filter(i=>!seen.includes(i));
+      // Do not revive the giant-region layouts when the worker times out.
+      const all=puzzleGrades[n].flatMap((_,i)=>hasBalancedTerritories(n,puzzleBank[n][i])?[i]:[]);
+      const unseen=all.filter(i=>!seen.includes(i));
       const pool=unseen.length?unseen:all.filter(i=>i!==seen.at(-1));
       const same=pool.filter(i=>puzzleGrades[n][i]===tier);
-      const usable=same.length?same:pool,balanced=usable.filter(i=>{
-        const counts=Array(n).fill(0);for(const c of puzzleBank[n][i])counts[Number(c)]++;
-        return Math.max(...counts)<=Math.floor(n*n*.58);
-      });
-      const choices=balanced.length?balanced:usable,index=choices[Math.min(choices.length-1,Math.floor(random()*choices.length))];
+      const choices=same.length?same:pool,index=choices[Math.min(choices.length-1,Math.floor(random()*choices.length))];
       if(!unseen.length)meta.seen[n]=[];
       state={n,index,marks:Array(n*n).fill(0)};
       el('kaedoku-generation').textContent='Used a saved puzzle when fresh generation timed out or was unavailable.';
@@ -297,3 +295,4 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   };
   return {setOwner,open};
 }
+
