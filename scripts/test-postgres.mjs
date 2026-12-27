@@ -398,6 +398,30 @@ try{
  await blocked(observer,b,a);await a.query('commit');
  assert.equal((await cancel).rows[0].cancelled,false);await b.query('commit');
  console.log('PASS worker claim/cancellation race');
+
+ // Native PostgreSQL verifies that routine retention fails promptly on a
+ // competing write, then prunes only old completed rows while preserving coins.
+ const retainOwner=randomUUID(),retainSeries=randomUUID();
+ await a.query('insert into auth.users values ($1)',[retainOwner]);
+ const oldRoutine=(await a.query("insert into public.tasks(owner_id,title,status,recurrence_rule,recurrence_series_id,due_at,completed_at,updated_at,reward_coins) values($1,'Routine','completed','daily',$2,now()-interval '30 days',now()-interval '30 days',now()-interval '30 days',2) returning id",[retainOwner,retainSeries])).rows[0].id;
+ const currentRoutine=(await a.query("insert into public.tasks(owner_id,title,status,recurrence_rule,recurrence_series_id,due_at,completed_at,updated_at,reward_coins) values($1,'Routine','completed','daily',$2,now()-interval '1 day',now()-interval '1 day',now()-interval '1 day',2) returning id",[retainOwner,retainSeries])).rows[0].id;
+ await a.query("insert into public.reward_ledger(owner_id,task_id,coins_delta,reason) values($1,$2,2,'task_completed'),($1,$3,2,'task_completed')",[retainOwner,oldRoutine,currentRoutine]);
+ const retainPolicy=JSON.stringify({[retainSeries]:['Routine']});
+ const retain=(client,dry)=>client.query('select bee.prune_routine_recurring_history($1,$2,$3) v',[retainOwner,retainPolicy,dry]).then(r=>r.rows[0].v);
+ assert.equal((await retain(a,true)).eligible,1);
+ await a.query('begin');
+ await a.query('update public.tasks set completion_notes=$1 where id=$2',['Competing edit',oldRoutine]);
+ await assert.rejects(()=>retain(b,false),/could not obtain lock/);
+ await a.query('rollback');
+ const retained=await retain(b,false);
+ assert.equal(retained.removed,1);
+ assert.deepEqual(retained.ledger_before,retained.ledger_after);
+ assert.deepEqual(retained.ledger_after,{entries:2,earned:4,spent:0});
+ assert.deepEqual((await a.query('select retired_task_id,task_id,coins_delta from public.reward_ledger where owner_id=$1 and retired_task_id is not null',[retainOwner])).rows,[{retired_task_id:oldRoutine,task_id:null,coins_delta:2}]);
+ assert.equal((await a.query('select count(*)::int n from public.tasks where owner_id=$1',[retainOwner])).rows[0].n,1);
+ assert.equal((await retain(a,false)).removed,0);
+ console.log('PASS routine retention lock contention, currency provenance and idempotency');
+
  console.log('All 5 native concurrency checks passed.');
  if(process.env.BEE_TEST_REST==='yes')await testRest(observer,url.toString(),owner,other);
 }finally{
