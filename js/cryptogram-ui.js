@@ -3,8 +3,30 @@ const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
 const safeSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
+// Widths are measured from the actual tiles (including punctuation). Compact
+// only the overlong word; if it still cannot fit, preserve normal-size tiles
+// and reserve space for explicit continuation arrows on both sides of a break.
+export function planWordLayout(widths,letters,available,gap=2,marker=16,minTile=21){
+ const natural=widths.reduce((n,w)=>n+w,0)+gap*Math.max(0,widths.length-1);
+ if(natural<=available+0.01)return {tile:null,segments:null};
+ const n=letters.filter(Boolean).length;
+ const punctuation=widths.reduce((sum,w,i)=>sum+(letters[i]?0:w),0);
+ const tile=n?Math.floor((available-punctuation-gap*(widths.length-1))/n*10)/10:0;
+ if(tile>=minTile)return {tile,segments:null};
+ const segments=[];
+ for(let start=0;start<widths.length;){
+  let end=start,used=start?marker+gap:0;
+  while(end<widths.length){
+   const next=used+(end>start?gap:0)+widths[end],tail=end+1<widths.length?marker+gap:0;
+   if(end>start&&next+tail>available+0.01)break;
+   used=next;end++;
+  }
+  segments.push([start,end]);start=end;
+ }
+ return {tile:null,segments};
+}
 export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.randomUUID(),confirmAction=message=>window.confirm(message)}){
- let owner=null,epoch=0,state=null,recent=[],busy=false,selected='',error='',ready=false;
+ let owner=null,epoch=0,state=null,recent=[],busy=false,selected='',error='',ready=false,lastBoardWidth=0;
  const by=k=>el('crypto-'+k),panel=el('play-cryptogram');
  const text=(k,v)=>by(k).textContent=v;
  const persist=()=>{if(owner&&state&&!safeSet(PREFIX+owner,state))error='This device could not save progress.';};
@@ -23,6 +45,36 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=onClick;return b;
  }
  function select(c){if(!state||completed())return;selected=c;render();}
+ function layoutWords(board){
+  const style=getComputedStyle(board);
+  const available=board.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+  lastBoardWidth=board.clientWidth;
+  if(available<=0)return;
+  // Read all measurements before writing any styles to avoid per-word reflow.
+  const plans=[...board.children].map(word=>{
+   const nodes=[...word.children],widths=nodes.map(n=>n.getBoundingClientRect().width);
+   const letters=nodes.map(n=>n.classList.contains('crypto-letter'));
+   return {word,nodes,...planWordLayout(widths,letters,available,parseFloat(getComputedStyle(word).columnGap)||2)};
+  });
+  function marker(start){
+   const m=document.createElement('span');m.className='crypto-continuation';m.textContent=start?'↳':'↴';
+   m.setAttribute('aria-hidden','true');m.title=start?'Continued word':'Word continues';return m;
+  }
+  for(const {word,nodes,tile,segments} of plans){
+   if(tile!==null)word.style.setProperty('--crypto-letter-size',tile+'px');
+   if(!segments)continue;
+   word.classList.add('crypto-word--continued');word.replaceChildren();
+   for(const [i,[start,end]] of segments.entries()){
+    const row=document.createElement('span');row.className='crypto-segment';
+    row.setAttribute('role','group');
+    row.setAttribute('aria-label',i===0?'Word continues':i===segments.length-1?'End of continued word':'Continued word');
+    if(i>0)row.append(marker(true));
+    row.append(...nodes.slice(start,end));
+    if(i<segments.length-1)row.append(marker(false));
+    word.append(row);
+   }
+  }
+ }
  function paintBoard(){
   const board=by('board'),scroll=board.scrollTop;board.replaceChildren();
   if(!state)return;
@@ -41,6 +93,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
    }
    board.append(wrap);
   }
+  layoutWords(board);
   board.scrollTop=scroll;
   if(!done&&selected){const matches=[...board.querySelectorAll('[data-selected=true]')],bounds=board.getBoundingClientRect();
    if(matches.length&&!matches.some(n=>{const b=n.getBoundingClientRect();return b.top>=bounds.top&&b.bottom<=bounds.bottom;})){const b=matches[0].getBoundingClientRect();if(b.height)board.scrollTop+=b.top-bounds.top-10;}
@@ -162,6 +215,13 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
    s.actionResult=data;persist();
   }catch{if(e===epoch)error='Quest action not confirmed. Retry the same choice; no duplicate reward will be paid.';}
   finally{if(e===epoch){busy=false;render();}}
+ }
+ // Refit on viewport/board width changes, including rotation and split-screen.
+ if(typeof ResizeObserver==='function'){
+  new ResizeObserver(()=>{
+   const width=by('board').clientWidth;
+   if(state&&width>0&&width!==lastBoardWidth)paintBoard();
+  }).observe(by('board'));
  }
  by('new').onclick=()=>void newPuzzle();by('undo').onclick=undo;by('clear').onclick=()=>guess('');
  by('reset').onclick=()=>state&&confirmAction('Clear your guesses? Given clues remain.')&&mutate(clues(state.line,state.seed,state.grade));

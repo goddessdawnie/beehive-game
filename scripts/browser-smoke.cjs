@@ -34,7 +34,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
    window.cryptoCalls??=[];window.cryptoCalls.push(body.action);
    if(body.action==='draw'){
     if(window.cryptoDrawFail)return {data:null,error:{message:'offline'}};
-    const category=categoryFor(body.seed),line=category==='task'?taskMessage('Clear the kitchen counter',body.seed):'A royal observation: your dragon has an exceptionally distinguished nose.';
+    const category=categoryFor(body.seed),line=category==='task'?taskMessage('Clear the kitchen counter',body.seed):(window.cryptoLayoutLine||'A royal observation: your dragon has an exceptionally distinguished nose.');
     cache.issues[body.id]={category,line};save();return {data:{category,line},error:null};
    }
    if(body.action==='claim'){
@@ -1036,6 +1036,56 @@ await page.waitForFunction(()=>document.querySelector('#crypto-task-status').tex
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),1);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
 assert.match(await page.locator('#crypto-task-status').textContent(),/5 bonus/);assert.equal(await page.locator('#crypto-task-complete').isVisible(),false);
+// Regression from Dawn's Android screenshot: long words must not silently
+// become two words; true word gaps must be visibly larger than letter gaps.
+await cryptoSeed('personal');
+await page.evaluate(()=>{window.cryptoLayoutLine='An ordinary day can hold extraordinary things, even incomprehensibilities.';window.confirm=()=>true;});
+await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
+const layoutState=await cryptoState();assert.match(layoutState.line,/extraordinary/);
+const layoutSnapshot=()=>page.evaluate(()=>{
+ const board=document.querySelector('#crypto-board'),bounds=board.getBoundingClientRect();
+ const words=[...board.querySelectorAll(':scope > .crypto-word')].map(word=>{
+  const cells=[...word.querySelectorAll('.crypto-letter,.crypto-punct')],r=word.getBoundingClientRect();
+  return {cipher:cells.map(c=>c.dataset.cipher||c.textContent).join(''),top:r.top,left:r.left,right:r.right,
+   rows:new Set(cells.filter(c=>c.matches('.crypto-letter')).map(c=>Math.round(c.getBoundingClientRect().top))).size,
+   tile:cells.find(c=>c.matches('.crypto-letter'))?.getBoundingClientRect().width,
+   markers:[...word.querySelectorAll('.crypto-continuation')].map(m=>m.textContent),
+   segmentWidths:[...word.querySelectorAll('.crypto-segment')].map(s=>s.getBoundingClientRect().width),
+   compact:word.style.getPropertyValue('--crypto-letter-size')};
+ });
+ return {words,wordGap:parseFloat(getComputedStyle(board).columnGap),letterGap:parseFloat(getComputedStyle(board.firstElementChild).columnGap),overflow:board.scrollWidth-board.clientWidth,
+  available:board.clientWidth-parseFloat(getComputedStyle(board).paddingLeft)-parseFloat(getComputedStyle(board).paddingRight),bounds:{left:bounds.left,right:bounds.right}};
+});
+async function assertLayout(){
+ const layout=await layoutSnapshot();
+ assert.deepEqual(layout.words.map(w=>w.cipher),layoutState.cipher.split(' '),'layout preserves every cipher symbol, punctuation and word');
+ assert.ok(layout.wordGap>=12&&layout.wordGap-layout.letterGap>=9,'separate words have a visibly larger gap');
+ assert.ok(layout.overflow<=1,'board has no horizontal overflow');
+ for(const w of layout.words){
+  assert.ok(w.tile>=20.9,'compact tiles have a minimum width');
+  if(w.rows>1){
+   assert.ok(w.markers.length>=2&&w.markers[0]==='↴'&&w.markers.at(-1)==='↳','a wrapping word needs visible arrows at both ends');
+   assert.equal(w.markers.length,2*(w.rows-1));
+   assert.ok(w.segmentWidths.every(width=>width<=layout.available+1),'continued segments fit inside the board');
+  }else assert.equal(w.markers.length,0);
+ }
+ return layout;
+}
+let layout=await assertLayout();
+assert.equal(layout.words[5].rows,1,'extraordinary should fit in one line at normal phone width');
+if(viewport.width<500){
+ assert.ok(layout.words[5].compact,'only the overlong word is compacted');
+ assert.equal(layout.words[1].compact,'','ordinary retains normal tiles');
+ assert.ok(layout.words.at(-1).markers.length>=2,'a much longer word needs marked continuation at phone width');
+ if(process.env.BEE_SCREENSHOT_DIR)await page.locator('#crypto-board').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'cryptogram-word-layout-'+viewport.width+'.png')});
+ await page.setViewportSize({width:320,height:viewport.height});
+ await page.waitForFunction(()=>document.querySelectorAll('#crypto-board .crypto-word')[5]?.classList.contains('crypto-word--continued'));
+ layout=await assertLayout();assert.ok(layout.words[5].markers.length>=2);
+ await page.setViewportSize(viewport);
+ await page.waitForFunction(()=>!!document.querySelectorAll('#crypto-board .crypto-word')[5]?.style.getPropertyValue('--crypto-letter-size'));
+ await assertLayout();
+ assert.deepEqual(await cryptoState(),layoutState,'resizing cannot alter saved puzzle state');
+}
 await page.locator('#back-cryptogram').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
