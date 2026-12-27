@@ -76,7 +76,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   }
  }
  function paintBoard(){
-  const board=by('board'),scroll=board.scrollTop;board.replaceChildren();
+  const board=by('board');board.replaceChildren();
   if(!state)return;
   const done=completed(),fixed=clues(state.line,state.seed,state.grade);
   for(const word of state.cipher.split(' ')){
@@ -94,10 +94,6 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
    board.append(wrap);
   }
   layoutWords(board);
-  board.scrollTop=scroll;
-  if(!done&&selected){const matches=[...board.querySelectorAll('[data-selected=true]')],bounds=board.getBoundingClientRect();
-   if(matches.length&&!matches.some(n=>{const b=n.getBoundingClientRect();return b.top>=bounds.top&&b.bottom<=bounds.bottom;})){const b=matches[0].getBoundingClientRect();if(b.height)board.scrollTop+=b.top-bounds.top-10;}
-  }
  }
  function render(){
   const done=completed(),fixed=state?clues(state.line,state.seed,state.grade):{},isTask=done&&state.category==='task';
@@ -105,7 +101,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   by('clear').disabled=!state||done||busy||!selected||!!fixed[selected]||!state.guesses[selected];
   by('reset').disabled=!state||done||busy||!Object.keys(state.guesses).some(k=>!fixed[k]);
   by('hint').disabled=!state||done||busy;
-  by('keyboard').hidden=!state||done;
+  by('input-tray').hidden=!state||done;by('keyboard').hidden=!state||done;
   by('source').hidden=!done;by('task').hidden=!isTask||!state.receipt;
   by('retry').hidden=!(done&&!state.receipt)||busy;
   text('source',done?LABELS[state.category]+(state.attribution?' · '+state.attribution:''):'');

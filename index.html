@@ -26,9 +26,9 @@ try{if(localStorage.getItem('beehive-theme')==='dark')document.documentElement.d
 <div class="crypto-controls"><label for="crypto-grade">Difficulty</label><select id="crypto-grade"><option>Gentle</option><option selected>Classic</option><option>Tricky</option><option>Fiendish</option></select><button type="button" id="crypto-new">New puzzle</button></div>
 <p class="muted">Tap a cipher letter, then choose its replacement. Every matching letter changes together.</p>
 <p id="crypto-progress" role="status"></p>
-<div id="crypto-board" aria-label="Encrypted correspondence"></div>
-<p id="crypto-selection" class="muted"></p>
-<div id="crypto-keyboard" aria-label="Choose a replacement letter"></div>
+<div id="crypto-workspace"><div id="crypto-board" aria-label="Encrypted correspondence"></div>
+<div id="crypto-input-tray" hidden><p id="crypto-selection" class="muted"></p>
+<div id="crypto-keyboard" aria-label="Choose a replacement letter"></div></div></div>
 <div class="crypto-controls"><button type="button" id="crypto-undo">Undo</button><button type="button" id="crypto-clear">Clear letter</button><button type="button" id="crypto-hint">Hint</button><button type="button" id="crypto-reset">Reset</button></div>
 <p id="crypto-source" hidden></p>
 <p id="crypto-status" role="status" aria-live="polite"></p><button type="button" id="crypto-retry" hidden>Retry reward</button>

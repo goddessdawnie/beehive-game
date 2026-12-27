@@ -1016,7 +1016,7 @@ assert.ok(await page.locator('#crypto-keyboard').evaluate(n=>n.getBoundingClient
 await page.evaluate(()=>window.cryptoLoseClaim=true);
 await cryptoSolve();await page.locator('#crypto-retry').waitFor();await page.locator('#crypto-retry').click();
 await page.waitForFunction(()=>document.querySelector('#crypto-status').textContent.includes('One coin recorded'));
-assert.equal(await page.locator('#crypto-source').isVisible(),true);assert.equal(await page.locator('#crypto-task').isVisible(),false);
+assert.equal(await page.locator('#crypto-source').isVisible(),true);assert.equal(await page.locator('#crypto-task').isVisible(),false);assert.equal(await page.locator('#crypto-input-tray').isVisible(),false,'no keyboard obscures a solved message');
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).claims).length),1);
 await cryptoSeed('personal');await page.evaluate(()=>window.cryptoDrawFail=true);
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
@@ -1039,7 +1039,7 @@ assert.match(await page.locator('#crypto-task-status').textContent(),/5 bonus/);
 // Regression from Dawn's Android screenshot: long words must not silently
 // become two words; true word gaps must be visibly larger than letter gaps.
 await cryptoSeed('personal');
-await page.evaluate(()=>{window.cryptoLayoutLine='An ordinary day can hold extraordinary things, even incomprehensibilities.';window.confirm=()=>true;});
+await page.evaluate(()=>{window.cryptoLayoutLine='An ordinary day can hold extraordinary things, even when the kindly dragon is pondering the finer points of a wildly improbable plan of incomprehensibilities.';window.confirm=()=>true;});
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
 const layoutState=await cryptoState();assert.match(layoutState.line,/extraordinary/);
 const layoutSnapshot=()=>page.evaluate(()=>{
@@ -1053,7 +1053,7 @@ const layoutSnapshot=()=>page.evaluate(()=>{
    segmentWidths:[...word.querySelectorAll('.crypto-segment')].map(s=>s.getBoundingClientRect().width),
    compact:word.style.getPropertyValue('--crypto-letter-size')};
  });
- return {words,wordGap:parseFloat(getComputedStyle(board).columnGap),letterGap:parseFloat(getComputedStyle(board.firstElementChild).columnGap),overflow:board.scrollWidth-board.clientWidth,
+ return {words,wordGap:parseFloat(getComputedStyle(board).columnGap),letterGap:parseFloat(getComputedStyle(board.firstElementChild).columnGap),overflow:board.scrollWidth-board.clientWidth,verticalOverflow:board.scrollHeight-board.clientHeight,overflowY:getComputedStyle(board).overflowY,
   available:board.clientWidth-parseFloat(getComputedStyle(board).paddingLeft)-parseFloat(getComputedStyle(board).paddingRight),bounds:{left:bounds.left,right:bounds.right}};
 });
 async function assertLayout(){
@@ -1061,6 +1061,7 @@ async function assertLayout(){
  assert.deepEqual(layout.words.map(w=>w.cipher),layoutState.cipher.split(' '),'layout preserves every cipher symbol, punctuation and word');
  assert.ok(layout.wordGap>=12&&layout.wordGap-layout.letterGap>=9,'separate words have a visibly larger gap');
  assert.ok(layout.overflow<=1,'board has no horizontal overflow');
+ assert.ok(layout.verticalOverflow<=1&&layout.overflowY==='visible','every row is in the page flow, not an inner scroll region');
  for(const w of layout.words){
   assert.ok(w.tile>=20.9,'compact tiles have a minimum width');
   if(w.rows>1){
@@ -1085,6 +1086,29 @@ if(viewport.width<500){
  await page.waitForFunction(()=>!!document.querySelectorAll('#crypto-board .crypto-word')[5]?.style.getPropertyValue('--crypto-letter-size'));
  await assertLayout();
  assert.deepEqual(await cryptoState(),layoutState,'resizing cannot alter saved puzzle state');
+ // With a whole long puzzle in the page flow, the mobile key tray must
+ // remain visible when the player scrolls to the beginning of the board.
+ await page.evaluate(()=>{const board=document.querySelector('#crypto-board');window.scrollTo(0,window.scrollY+board.getBoundingClientRect().top-35);});
+ await page.waitForFunction(()=>{
+  const board=document.querySelector('#crypto-board'),tray=document.querySelector('#crypto-input-tray'),r=tray.getBoundingClientRect();
+  return board.getBoundingClientRect().height>innerHeight*.55&&getComputedStyle(tray).position==='sticky'&&r.top>=0&&r.bottom<=innerHeight+1;
+ });
+ const beforeScroll=await page.evaluate(()=>window.scrollY);
+ await page.evaluate(()=>{document.querySelector('#crypto-board').scrollTop=100;});
+ assert.equal(await page.locator('#crypto-board').evaluate(n=>n.scrollTop),0);
+ const tap=await page.evaluate(async state=>{
+  const {substitution}=await import('./js/cryptogram.js');
+  const inverse=Object.fromEntries(Object.entries(substitution(state.seed)).map(([p,c])=>[c,p]));
+  const tray=document.querySelector('#crypto-input-tray').getBoundingClientRect();
+  const tile=[...document.querySelectorAll('#crypto-board .crypto-letter')].find(n=>{const r=n.getBoundingClientRect();return !state.guesses[n.dataset.cipher]&&r.top>=0&&r.bottom<tray.top;});
+  return {cipher:tile.dataset.cipher,plain:inverse[tile.dataset.cipher]};
+ },layoutState);
+ await page.locator('#crypto-board [data-cipher="'+tap.cipher+'"]').first().click();
+ await page.locator('#crypto-keyboard button').filter({hasText:new RegExp('^'+tap.plain+'$')}).click();
+ assert.equal((await cryptoState()).guesses[tap.cipher],tap.plain);
+ assert.ok(Math.abs(await page.evaluate(()=>window.scrollY)-beforeScroll)<50,'tap and guess do not jump the page to the bottom');
+ if(process.env.BEE_SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'cryptogram-page-scroll-'+viewport.width+'.png')});
+
 }
 await page.locator('#back-cryptogram').click();
 await page.locator('#tab-timer').click();

@@ -140,14 +140,23 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .crypto-letter[data-fixed=true] .crypto-guess{font-style:italic}
 .crypto-punct{flex:0 0 auto;align-self:center;padding:0 1px}
 #crypto-keyboard{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0 12px}
-#crypto-keyboard[hidden],#crypto-task[hidden],#crypto-source[hidden],#crypto-retry[hidden]{display:none}
+#crypto-input-tray[hidden],#crypto-keyboard[hidden],#crypto-task[hidden],#crypto-source[hidden],#crypto-retry[hidden]{display:none}
 .crypto-key{min-width:0;min-height:44px;padding:4px 0;margin:0;font-size:1rem;font-weight:650}
 .crypto-key[data-used=true]{opacity:.64;text-decoration:underline}
 #crypto-task{border:1px solid currentColor;border-radius:10px;padding:12px;margin-top:12px}
 
-#crypto-board{max-height:clamp(210px,42vh,390px);overflow-y:auto;scrollbar-gutter:stable;align-content:flex-start}
+#crypto-board{align-content:flex-start;overflow:visible}
 #crypto-board:empty{display:none}
-@media(max-width:480px){#play-cryptogram{padding:12px}#crypto-board{gap:8px 13px;padding:8px 5px;max-height:38vh}.crypto-letter{min-height:47px}.crypto-controls{gap:3px}.crypto-controls button{padding:8px 10px}.crypto-key{min-height:42px}}
+@media(max-width:480px){#play-cryptogram{padding:12px}#crypto-board{gap:8px 13px;padding:8px 5px}.crypto-letter{min-height:47px}.crypto-controls{gap:3px}.crypto-controls button{padding:8px 10px}.crypto-key{min-height:42px}}
 
+/* The page is the only scrolling surface. Keep the input keyboard in reach
+   while working through a long correspondence on portrait-size screens. */
+#crypto-workspace,#crypto-input-tray{background:inherit}
+@media(max-width:600px) and (min-height:520px){
+ #crypto-input-tray{position:sticky;bottom:0;z-index:3;padding:6px 0 max(6px,env(safe-area-inset-bottom));border-top:1px solid currentColor}
+ #crypto-selection{margin:0 0 3px;font-size:.85rem}
+ #crypto-keyboard{margin:4px 0 0}
+ .crypto-letter{scroll-margin-block:12px 220px}
+}
 :root[data-theme="dark"] button.crypto-letter:not(.chamber-tap):not(.hive-logo){background:#352b3e;color:#f5ecdf;border-color:#887794}
 :root[data-theme="dark"] button.crypto-letter[data-selected=true]:not(.chamber-tap):not(.hive-logo){background:#edbd55;color:#30220c;border-color:#edbd55}
