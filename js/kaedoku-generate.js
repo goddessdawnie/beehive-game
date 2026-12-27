@@ -1,4 +1,5 @@
 import {rngFromSeed,solve,sizes} from './kaedoku.js';
+import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
 import {gradePuzzle} from './kaedoku-logic.js';
 const tiers=['easy','medium','hard','fiendish'];
 export const tierForDraw=r=>tiers[r<.4?0:r<.75?1:r<.95?2:3];
@@ -14,40 +15,76 @@ export function canonicalLayout(n,layout){
  const {cells,maps}=boardGeometry(n);
  return maps.map(m=>{const ids=new Map();return cells.map(i=>{const c=layout[m[i]];if(!ids.has(c))ids.set(c,ids.size);return ids.get(c);}).join('');}).sort()[0];
 }
+// A single cap is not enough: two huge regions can leave almost every other
+// dragon predetermined. Apply these distribution checks to new draws only,
+// never to validation of previously issued boards or reward receipts.
+export function hasBalancedTerritories(n,layout){
+ if(!sizes.includes(n)||!layout||layout.length!==n*n)return false;
+ const counts=Array(n).fill(0);for(const c of layout){const r=Number(c);if(!Number.isInteger(r)||r<0||r>=n)return false;counts[r]++;}
+ if(counts.some(c=>!c))return false;
+ counts.sort((a,b)=>b-a);
+ return counts[0]<=3*n&&counts[0]+counts[1]<=Math.floor(n*n*({5:.60,7:.50,9:.45}[n]))
+  &&counts.filter(c=>c===1).length<=2&&counts.filter(c=>c<=2).length<=Math.floor(n/2);
+}
 export function createPuzzleSearch(n,tier,seed,recent=[],blocked=[]){
  if(!sizes.includes(n)||!tiers.includes(tier))throw Error('Invalid generation parameters');
- const rand=rngFromSeed(seed),{cells,neighbors,edges,maps}=boardGeometry(n),N=n*n,cap=Math.floor(N*.58),minDistance={5:4,7:7,9:12}[n];
+ const rand=rngFromSeed(seed),{cells,neighbors,edges,maps}=boardGeometry(n),N=n*n,cap=Math.min(3*n,Math.floor(N*.58)),minDistance={5:4,7:9,9:20}[n];
  const desired=tiers.indexOf(tier),prior=recent.filter(s=>typeof s==='string'&&s.length===N).map(s=>maps.map(m=>signature(s,edges,m)));
  const forbidden=new Set(blocked),parents=[];let attempts=0;
+ // Seed a secondary evolutionary search with well-distributed legacy shapes.
+ // They are not outputs: we still require a fresh canonical key, unique
+ // solution, actual difficulty, and meaningful boundary distance.
+ const templates=puzzleBank[n].flatMap((layout,i)=>hasBalancedTerritories(n,layout)?[{layout,level:tiers.indexOf(puzzleGrades[n][i])}]:[]);
+ const templateEdges=templates.map(({layout})=>maps.map(m=>signature(layout,edges,m)));
  const pick=a=>a[Math.floor(rand()*a.length)];
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  function placement(){let cols=[];function visit(used){if(cols.length===n)return true;for(let c of shuffle(Array.from({length:n},(_,i)=>i))){if((used&(1<<c))||(cols.length&&Math.abs(c-cols.at(-1))<=1))continue;cols.push(c);if(visit(used|(1<<c)))return true;cols.pop();}return false;}visit(0);return cols.map((c,r)=>r*n+c);}
  function grow(){
   const a=Array(N).fill(-1),counts=Array(n).fill(1),dragons=placement();dragons.forEach((i,r)=>a[i]=r);
-  const strength=pick(desired===0?[2,3,5,8]:[0,1,2,3]),weights=dragons.map(()=>Math.exp(strength*(rand()-.5)));
+  // Choose a territory first, not a frontier edge: otherwise a growing
+  // territory gets more tickets in the lottery merely for being bigger.
+  // Vary the growth targets independently of the requested deduction tier.
+  const spread=pick([1,2,3]),targets=dragons.map(()=>Math.exp(spread*(rand()-.5)));
+  const pressure=pick([.35,.7,1.2]);
+  // A few forced starts make Easy feasible without starving most regions.
+  const starterCount=desired===0?pick([1,1,2,2,0]):desired===1?pick([0,1,1,2]):pick([0,1,1,2]);
+  const order=shuffle(Array.from({length:n},(_,i)=>i));
+  const starters=new Set(order.slice(0,starterCount));
+  const pairs=new Set(order.slice(starterCount,starterCount+(desired<=1&&n===9?pick([0,1,2]):0)));
   for(let left=N-n;left>0;left--){
+   const frontier=Array.from({length:n},()=>[]);
+   for(let i of cells)if(a[i]>=0&&!starters.has(a[i])&&counts[a[i]]<(pairs.has(a[i])?2:cap))for(let j of neighbors[i])if(a[j]<0)frontier[a[i]].push(j);
    let options=[],total=0;
-   for(let i of cells)if(a[i]>=0&&counts[a[i]]<cap)for(let j of neighbors[i])if(a[j]<0){total+=weights[a[i]];options.push([j,a[i],total]);}
+   for(let r=0;r<n;r++)if(frontier[r].length){
+    total+=targets[r]/Math.pow(counts[r],pressure);options.push([r,total]);
+   }
    if(!options.length)return null;
-   const roll=rand()*total,[j,r]=options.find(x=>x[2]>roll)??options.at(-1);a[j]=r;counts[r]++;
+   const roll=rand()*total,[r]=options.find(x=>x[1]>roll)??options.at(-1);
+   a[pick(frontier[r])]=r;counts[r]++;
   }
   return a;
  }
  function connected(a,r){const start=a.indexOf(r);if(start<0)return false;const seen=new Set([start]),q=[start];for(let i of q)for(let j of neighbors[i])if(a[j]===r&&!seen.has(j)){seen.add(j);q.push(j);}return q.length===a.filter(v=>v===r).length;}
  function mutate(){
-  let a=pick(parents).a.slice();const moves=1+Math.floor(rand()*5);
+  const delta=Math.min(...parents.map(p=>Math.abs(p.level-desired)));
+  let a=pick(rand()<.75?parents.filter(p=>Math.abs(p.level-desired)===delta):parents).a.slice();
+  const moves=1+Math.floor(rand()*8);
   for(let k=0;k<moves;k++){const i=pick(cells),old=a[i],r=pick(neighbors[i].map(j=>a[j]).filter(v=>v!==old));if(r===undefined||a.filter(v=>v===r).length>=cap)continue;a[i]=r;if(!connected(a,old))a[i]=old;}
   return a;
  }
- function distant(a){const s=signature(a,edges,cells);for(let list of prior)for(let v of list){let d=0;for(let i=0;i<s.length&&d<minDistance;i++)d+=s[i]!==v[i];if(d<minDistance)return false;}return true;}
+ function distant(a){const s=signature(a,edges,cells);for(let list of [...prior,...templateEdges])for(let v of list){let d=0;for(let i=0;i<s.length&&d<minDistance;i++)d+=s[i]!==v[i];if(d<minDistance)return false;}return true;}
  function step(){
   attempts++;
-  const a=desired>=2&&parents.length&&rand()<.82?mutate():grow();if(!a)return null;
-  const counts=Array(n).fill(0);a.forEach(r=>counts[r]++);
-  if(Math.max(...counts)>cap||counts.filter(c=>c===1).length>Math.max(2,Math.floor(n/2)))return null;
+  if(attempts===256){
+   for(const {layout,level} of templates){
+    const a=pick(maps).map(i=>Number(layout[i]));parents.push({a,key:a.join(''),level});
+   }
+  }
+  const a=parents.length&&rand()<.82?mutate():grow();if(!a)return null;
+  if(!hasBalancedTerritories(n,a))return null;
   const s=solve(n,a);if(s.length!==1)return null;
   const g=gradePuzzle(n,a),level=tiers.indexOf(g.tier);
-  if(desired>=2&&level>=desired-1){
+  {
    const key=a.join('');
    if(!parents.some(p=>p.key===key)){
     parents.push({a,key,level});if(parents.length>30)parents.splice(Math.floor(rand()*parents.length),1);
@@ -75,3 +112,4 @@ export function validateGenerated(n,layout,solution){
  if(gradePuzzle(n,a).tier!==tier)return null;
  return {id:'g1:'+n+':'+canonical,tier,solution:solve(n,[...canonical].map(Number))[0]};
 }
+
