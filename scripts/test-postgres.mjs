@@ -68,9 +68,9 @@ try{
  assert.equal((await a.query("select has_function_privilege('authenticated','public.claim_generated_kaedoku(uuid,text,integer[],integer)','EXECUTE') allowed")).rows[0].allowed,false);
  assert.equal((await a.query("select has_function_privilege('anon','public.claim_generated_kaedoku(uuid,text,integer[],integer)','EXECUTE') allowed")).rows[0].allowed,false);
  assert.equal((await a.query("select has_function_privilege('service_role','public.claim_generated_kaedoku(uuid,text,integer[],integer)','EXECUTE') allowed")).rows[0].allowed,true);
- const candidate='g1:5:0123401234012340123401234',canonicalSolution=[0,7,14,16,23];
+ const generatedCandidateId='g1:5:0123401234012340123401234',canonicalSolution=[0,7,14,16,23];
  await a.query('begin');await a.query('set local role service_role');
- const generatedClaim=who=>a.query('select public.claim_generated_kaedoku($1,$2,$3::int[],2) receipt',[who,candidate,canonicalSolution]).then(r=>r.rows[0].receipt);
+ const generatedClaim=who=>a.query('select public.claim_generated_kaedoku($1,$2,$3::int[],2) receipt',[who,generatedCandidateId,canonicalSolution]).then(r=>r.rows[0].receipt);
  assert.deepEqual(await generatedClaim(owner),{coins:2,awarded:true});
  assert.deepEqual(await generatedClaim(owner),{coins:2,awarded:false});
  assert.deepEqual(await generatedClaim(other),{coins:2,awarded:true});
