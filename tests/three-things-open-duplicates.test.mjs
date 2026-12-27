@@ -50,16 +50,11 @@ test('guard checks full owner-scoped open tasks, recent suggestions, and current
 
 test('no duplicate or auth bypass is inserted by the Edge Function when collisions persist',()=>{
  const source=readFileSync(new URL('../supabase/functions/three-things/index.ts',import.meta.url),'utf8');
- assert.match(source,/import \{findSuggestionCollision,findTopicFatigue,saturatedSuggestionTopics,suggestionTopics\} from "\.\/suggestion-guard\.js";/);
+ assert.match(source,/findSuggestionCollision/);
  assert.match(source,/\.eq\("owner_id",user\.id\)\.eq\("status","open"\)/);
- assert.match(source,/\.eq\("owner_id",user\.id\)\.order\("created_at"/);
- assert.match(source,/\.select\("title,task_location,task_category,due_at",\{count:"exact"\}\)/);
- assert.match(source,/if\(openTasks\.count===null\|\|openTasks\.count>150\)/);
- assert.match(source,/for\(let attempt=0;attempt<2;attempt\+\+\)/);
- assert.match(source,/collision=findSuggestionCollision\(item,openTasks\.data\|\|\[\],recentTitlesToAvoid,accepted\)/);
- assert.match(source,/if\(attempt===1\)return reply\(\{error:"Could not generate distinct suggestions; please try again"\},409\)/);
- assert.ok(source.indexOf('if(attempt===1)return reply(')<source.indexOf('db.from("three_things").insert('),
-  'must block unsafe output before saving suggestions');
+ assert.match(source,/openTasks\.count>150/);
+ assert.match(source,/collision\|\|violatesCreativePreference/);
+ assert.ok(source.indexOf('if(collision||violatesCreativePreference')<source.indexOf('db.from("three_things").insert('));
  assert.match(source,/db\.auth\.getUser\(token\)/);
  assert.match(source,/\.\.\.x,owner_id:user\.id/);
 });

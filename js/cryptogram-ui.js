@@ -1,4 +1,4 @@
-import {ALPHABET,GRADES,LABELS,categoryFor,drawKindFor,repeatedPhrase,recentPromptLines,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,fingerprint,validSeed} from './cryptogram.js';
+import {ALPHABET,GRADES,LABELS,rng,categoryFor,drawKindFor,repeatedPhrase,stockFormula,shuffledDraws,seedForKind,DRAW_WEIGHTS,recentPromptLines,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,fingerprint,validSeed} from './cryptogram.js';
 const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
@@ -163,35 +163,38 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   const e=epoch,who=owner;busy=true;error='';render();
   text('status','Drawing correspondence…');
   try{
-   let s=seed(),kind=categoryFor(s),fresh=drawKindFor(s),content,id=uuid(),dynamic=false;
+   let bag=safeGet(PREFIX+who+'.draws');
+   if(!Array.isArray(bag)||!bag.length||bag.length>100||bag.some(k=>!Object.hasOwn(DRAW_WEIGHTS,k)))bag=shuffledDraws(seed());
+   const planned=bag.shift();
+   let s=seedForKind(seed(),planned),fresh=drawKindFor(s),content,id=uuid(),dynamic=false;
    // New messages normally come from a single bounded server draw. Verified
    // public-domain quotations and network/budget fallbacks still work locally.
    if(fresh){
     try{
      const avoid=fresh==='task'?[]:recentPromptLines(phrases,fresh);
      let timer;const res=await Promise.race([request({owner:who,action:'draw',id,seed:s,avoid}),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),14000);})]).finally(()=>clearTimeout(timer));
-     if(res&&res.category===fresh&&validMessage(res.line)&&!recent.includes(await fingerprint(res.line))&&(fresh==='task'||!avoidPhrase(res.line))){
+     if(res&&res.category===fresh&&validMessage(res.line)&&!recent.includes(await fingerprint(res.line))&&(fresh==='task'||!stockFormula(res.line)&&!avoidPhrase(res.line))){
       content={line:res.line,category:fresh,attribution:''};dynamic=true;
      }
     }catch{/* A failed or unavailable author never prevents a puzzle. */}
    }
    if(e!==epoch||who!==owner)return;
    if(!content){
-    // Try the chosen source first; after exhaustion permit other local sources.
-    // Dynamic categories have a deterministic local proclamation fallback.
+    // Prefer genuine local quotations or original short humor on failure.
+    // Never start a fallback with stock dragon formulae unless all local sources
+    // are exhausted. V1 seed→plaintext remains unchanged for reward verification.
     let uniqueFallback=null;
-    for(let attempt=0;attempt<160;attempt++){
+    const random=rng(s^0x77a2be9);const nextSeed=()=>Math.floor(random()*4294967296);
+    for(let attempt=0;attempt<300;attempt++){
      const candidate=localMessage(s),hash=await fingerprint(candidate.line);
-     if(!recent.includes(hash)){
+     if(!recent.includes(hash)&&!stockFormula(candidate.line)&&candidate.category!=='dragon'){
       uniqueFallback??={seed:s,content:candidate};
       if(!avoidPhrase(candidate.line)){content=candidate;break;}
      }
-     let next=seed();
-     if(attempt<60){for(let j=0;j<64&&categoryFor(next)!==kind;j++)next=seed();}
-     s=next;
+     s=nextSeed();
     }
     if(!content&&uniqueFallback){s=uniqueFallback.seed;content=uniqueFallback.content;}
-    content??=localMessage(s);
+    if(!content){s=seedForKind(nextSeed(),'quote');content=localMessage(s);}
     // A failed dynamic issue cannot collide with a local receipt ID.
     id=uuid();
    }
@@ -199,7 +202,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
    const cipher=encode(content.line,s),guesses=clues(content.line,s,grade);
    state={...content,id,seed:s,grade,dynamic,cipher,guesses,history:[],receipt:null,pending:null,actionResult:null};
    selectedAt=initialTile();
-   persist();await remember(content);
+   persist();safeSet(PREFIX+who+'.draws',bag);await remember(content);
   }finally{if(e===epoch){busy=false;render();}}
  }
  function mutate(next,advance=false){

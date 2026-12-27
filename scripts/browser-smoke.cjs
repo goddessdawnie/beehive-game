@@ -962,9 +962,10 @@ await page.locator('#back-gem-vault').click();
 // Cipher: deterministic source selection in this mock only, actual tap UI.
 const cryptoSeed=async(category)=>page.evaluate(async category=>{
  const {categoryFor,drawKindFor}=await import('./js/cryptogram.js');const matches=s=>category==='quote'?categoryFor(s)==='quote'&&drawKindFor(s)===null:drawKindFor(s)===category;let s=1;while(!matches(s))s++;
+ localStorage.setItem('beehive.cryptogram.v1.'+window.authUser.id+'.draws',JSON.stringify([category]));
  const native=crypto.getRandomValues.bind(crypto);crypto.getRandomValues=a=>{if(a instanceof Uint32Array&&a.length===1){a[0]=s++;while(!matches(s))s++;return a;}return native(a);};
 },category);
-const cryptoState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.cryptogram.v1.')&&!k.endsWith('.recent')&&!k.endsWith('.phrases')))));
+const cryptoState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.cryptogram.v1.')&&!k.endsWith('.recent')&&!k.endsWith('.phrases')&&!k.endsWith('.draws')))));
 const cryptoSolve=async()=>{
  const state=await cryptoState(),mapping=await page.evaluate(async seed=>{const {substitution}=await import('./js/cryptogram.js');return Object.entries(substitution(seed)).map(([p,c])=>[c,p]);},state.seed);
  for(const [c,p] of mapping){
@@ -1089,18 +1090,18 @@ assert.equal(await page.locator('#crypto-source').isVisible(),true);assert.equal
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).claims).length),1);
 // A fresh ordinary message uses one draw, no model calls while solving.
 await cryptoSeed('dragon');
-await page.evaluate(()=>{window.cryptoCustomLine='My royal decree: no dragon has ever misplaced anything, merely concealed it strategically.';window.cryptoCalls=[];});
+await page.evaluate(()=>{window.cryptoCustomLine='My collection of buttons has grown so large that I suspect the coat is now a dependent.';window.cryptoCalls=[];});
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
 assert.equal((await cryptoState()).dynamic,true);assert.equal(await page.locator('#crypto-source').isVisible(),false);
 await assertAnswerHidden();
 assert.deepEqual(await page.evaluate(()=>window.cryptoCalls),['draw']);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
 await cryptoSeed('dragon');
-await page.evaluate(()=>{window.confirm=()=>true;window.cryptoCustomLine='Listen well! No dragon has ever misplaced anything, merely concealed it strategically. So there.';});
+await page.evaluate(()=>{window.confirm=()=>true;window.cryptoCustomLine='The council agrees my collection of buttons has grown remarkably large.';});
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
 assert.equal((await cryptoState()).dynamic,false,'shared phrase rejected, local fallback');
-assert.ok((await page.evaluate(()=>window.cryptoLastAvoid)).some(x=>x.includes('no dragon has ever misplaced')));
-assert.ok(!(await cryptoState()).line.includes('no dragon has ever misplaced'));
+assert.ok((await page.evaluate(()=>window.cryptoLastAvoid)).some(x=>x.includes('collection of buttons has grown')));
+assert.ok(!(await cryptoState()).line.includes('collection of buttons has grown'));
 await cryptoSeed('original');
 await page.evaluate(()=>{window.cryptoCustomLine='The moon is a silver button on the coat of a very absentminded giant.';window.cryptoCalls=[];});
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();

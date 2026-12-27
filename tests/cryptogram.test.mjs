@@ -42,5 +42,5 @@ test('Hint audits the whole board before revealing one random missing letter',as
  assert.equal(Object.keys(first.guesses).length,2);assert.equal(first.guesses[a],inverse[a]);
  let tasks=0,creative=0;
  for(let s=0;s<20000;s++){if(categoryFor(s)==='task')tasks++;if(creativeQuestFor(s)){assert.equal(categoryFor(s),'task');creative++;}}
- assert.ok(creative/tasks>0.45&&creative/tasks<0.55,String(creative/tasks));
+ assert.ok(creative/tasks>0.12&&creative/tasks<0.18,String(creative/tasks));
 });

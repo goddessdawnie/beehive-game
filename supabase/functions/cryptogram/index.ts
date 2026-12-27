@@ -1,6 +1,7 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import {drawKindFor,FRESH_KINDS,repeatedPhrase,creativeQuestFor,clean,validMessage,validSeed,localMessage,proof,fingerprint,taskMessage,normalized} from "../../../js/cryptogram.js";
+import {drawKindFor,FRESH_KINDS,repeatedPhrase,stockFormula,creativeQuestFor,clean,validMessage,validSeed,localMessage,proof,fingerprint,taskMessage,normalized} from "../../../js/cryptogram.js";
 import {recentConversationMessages,compactRecentTaskActivity} from "../kae-chat/history-context.js";
+import {violatesCreativePreference} from "../three-things/suggestion-guard.js";
 import {generateCreativeQuest,questConflict} from "./creative-quest.js";
 import {generateFreshMessage,sanitizeAvoid} from "./fresh-message.js";
 const origin="https://goddessdawnie.github.io";
@@ -37,7 +38,7 @@ async function personalLine(db:any,avoid:string[]=[]){
  if(!upstream?.ok)return null;
  const result=await upstream.json().catch(()=>null);
  const line=clean(result?.choices?.[0]?.message?.content);
- return validMessage(line)&&!repeatedPhrase(line,avoid)?line:null;
+ return validMessage(line)&&!stockFormula(line)&&!repeatedPhrase(line,avoid)?line:null;
 }
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -82,6 +83,7 @@ Deno.serve(async(req:Request)=>{
    const reserve=await admin.rpc("cryptogram_reserve",{p_owner:user.id,p_id:id,p_seed:seed,p_kind:kind});
    if(reserve.error||!reserve.data?.reserved)return reply({fallback:true});
    // Other task draws use actual selected Beehive records; no AI needed.
+   if(kind==="task"&&violatesCreativePreference({title:reserve.data.title}))return reply({fallback:true});
    const line=kind==="task"?taskMessage(reserve.data.title,seed):await personalLine(db,avoid);
    if(!validMessage(line))return reply({fallback:true});
    const done=await admin.rpc("cryptogram_finish_issue",{p_owner:user.id,p_id:id,p_hash:await fingerprint(line)});
