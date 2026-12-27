@@ -77,6 +77,27 @@ try{
  await a.query('rollback');
  console.log('PASS generated reward registration and owner-scoped replay protection');
 
+ // Simultaneous receipt and immediate task claims are serialized at the owner
+ // lock; a lost response returns the previously committed terminal outcome.
+ const cryptoOwner=randomUUID(),cryptoId=randomUUID(),cryptoHash='e'.repeat(64);
+ await a.query('insert into auth.users values ($1)',[cryptoOwner]);
+ const cryptoTask=(await a.query("insert into public.tasks(owner_id,title,status,difficulty,reward_coins,task_origin) values($1,'Test counter','open','tiny',2,'bee') returning id",[cryptoOwner])).rows[0].id;
+ await a.query("select public.cryptogram_reserve($1,$2,77,'task')",[cryptoOwner,cryptoId]);
+ await a.query('select public.cryptogram_finish_issue($1,$2,$3)',[cryptoOwner,cryptoId,cryptoHash]);
+ for(const client of [a,b]){await client.query('begin');await client.query('set local role service_role');}
+ const cryptoClaim=c=>c.query('select public.cryptogram_claim($1,$2,77,$3,true) v',[cryptoOwner,cryptoId,cryptoHash]).then(r=>r.rows[0].v);
+ assert.equal((await cryptoClaim(a)).awarded,true);
+ const claimCompeting=cryptoClaim(b);await blocked(observer,b,a);await a.query('commit');
+ assert.equal((await claimCompeting).awarded,false);await b.query('commit');
+ for(const client of [a,b]){await client.query('begin');await client.query('set local role service_role');}
+ const cryptoComplete=c=>c.query("select public.cryptogram_task_action($1,$2,'complete') v",[cryptoOwner,cryptoId]).then(r=>r.rows[0].v);
+ assert.deepEqual(await cryptoComplete(a),{action:'complete',task_id:cryptoTask,bonus:true});
+ const completeCompeting=cryptoComplete(b);await blocked(observer,b,a);await a.query('commit');
+ assert.deepEqual(await completeCompeting,{action:'complete',task_id:cryptoTask,bonus:true});await b.query('commit');
+ assert.equal((await a.query('select sum(coins_delta)::int total from public.reward_ledger where owner_id=$1',[cryptoOwner])).rows[0].total,8);
+ assert.equal((await a.query('select count(*)::int n from public.tasks where owner_id=$1',[cryptoOwner])).rows[0].n,1);
+ console.log('PASS concurrent cryptogram claims, explicit task completion and bonus replay');
+
  // Vault spending takes the same owner pet row lock used by care and the
  // shop. Two concurrent five-coin purchases with only five coins cannot both
  // succeed. This uses a dedicated disposable owner, never Dawn's ledger.

@@ -122,3 +122,29 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 @media(max-width:360px){#play-gem-vault{padding:8px}#vault-board{gap:6px;padding:8px 5px}#vault-board .vault-compartment{flex-basis:calc((100% - 18px)/4);padding-inline:3px}}
 @media(max-width:360px){#vault-board[data-wide="true"] .vault-compartment{flex-basis:calc((100% - 24px)/5)}}
 @media(prefers-reduced-motion:reduce){#vault-board .vault-compartment{transition:none}.vault-celebrate{animation:none}}
+
+/* Kae’s Secret Correspondence: word wrapping, persistent selected cipher,
+   and a tap-first keyboard without the operating system covering the board. */
+.crypto-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.crypto-controls button,.crypto-controls select{min-height:44px}
+#crypto-board{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 10px;padding:14px 8px;border:1px solid currentColor;border-radius:12px;max-width:100%;box-sizing:border-box}
+.crypto-word{display:inline-flex;flex-wrap:wrap;align-items:flex-end;max-width:100%;gap:2px}
+.crypto-letter{display:flex;flex-flow:column nowrap;align-items:center;justify-content:center;min-width:25px;width:clamp(25px,6.5vw,34px);min-height:52px;margin:0;padding:2px 0;border:1px solid currentColor;border-radius:5px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.crypto-letter:disabled{opacity:1}
+.crypto-guess{font-weight:700;font-size:1.1rem;line-height:1.4;border-bottom:1px solid currentColor;width:85%;text-align:center}
+.crypto-symbol{font-size:.75rem;line-height:1.3;opacity:.8}
+.crypto-letter[data-selected=true]{background:#edbd55;color:#30220c;outline:2px solid #b48726;outline-offset:1px}
+.crypto-letter[data-fixed=true] .crypto-guess{font-style:italic}
+.crypto-punct{align-self:center;padding:0 1px}
+#crypto-keyboard{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0 12px}
+#crypto-keyboard[hidden],#crypto-task[hidden],#crypto-source[hidden],#crypto-retry[hidden]{display:none}
+.crypto-key{min-width:0;min-height:44px;padding:4px 0;margin:0;font-size:1rem;font-weight:650}
+.crypto-key[data-used=true]{opacity:.64;text-decoration:underline}
+#crypto-task{border:1px solid currentColor;border-radius:10px;padding:12px;margin-top:12px}
+
+#crypto-board{max-height:clamp(210px,42vh,390px);overflow-y:auto;align-content:flex-start}
+#crypto-board:empty{display:none}
+@media(max-width:480px){#play-cryptogram{padding:12px}#crypto-board{gap:8px 8px;padding:8px 5px;max-height:38vh}.crypto-letter{min-height:47px}.crypto-controls{gap:3px}.crypto-controls button{padding:8px 10px}.crypto-key{min-height:42px}}
+
+:root[data-theme="dark"] button.crypto-letter:not(.chamber-tap):not(.hive-logo){background:#352b3e;color:#f5ecdf;border-color:#887794}
+:root[data-theme="dark"] button.crypto-letter[data-selected=true]:not(.chamber-tap):not(.hive-logo){background:#edbd55;color:#30220c;border-color:#edbd55}

@@ -1,0 +1,176 @@
+import {ALPHABET,GRADES,LABELS,categoryFor,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,correctLetter,fingerprint,validSeed} from './cryptogram.js';
+const PREFIX='beehive.cryptogram.v1.';
+const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
+const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
+const safeSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
+export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.randomUUID(),confirmAction=message=>window.confirm(message)}){
+ let owner=null,epoch=0,state=null,recent=[],busy=false,selected='',error='',ready=false;
+ const by=k=>el('crypto-'+k),panel=el('play-cryptogram');
+ const text=(k,v)=>by(k).textContent=v;
+ const persist=()=>{if(owner&&state&&!safeSet(PREFIX+owner,state))error='This device could not save progress.';};
+ const remember=async(line)=>{const who=owner,e=epoch;const hash=await fingerprint(line);if(e!==epoch||who!==owner)return;recent=[hash,...recent.filter(h=>h!==hash)].slice(0,100);safeSet(PREFIX+owner+'.recent',recent);};
+ const completed=()=>!!state&&solved(state.cipher,state.guesses,state.line);
+ const keys=()=>[...new Set(state?.cipher.match(/[A-Z]/g)||[])];
+ const validState=s=>!!s&&/^[0-9a-f-]{36}$/i.test(s.id)&&validSeed(s.seed)&&GRADES.includes(s.grade)&&validMessage(s.line)&&Object.hasOwn(LABELS,s.category)&&s.cipher===encode(s.line,s.seed)&&checkedGuesses(s.guesses)&&Array.isArray(s.history)&&s.history.every(checkedGuesses)&&Object.entries(clues(s.line,s.seed,s.grade)).every(([c,p])=>s.guesses[c]===p);
+ function setOwner(next){
+  if(next===owner)return;epoch++;owner=next;busy=false;ready=false;state=null;selected='';error='';
+  if(owner){const stored=safeGet(PREFIX+owner);if(validState(stored)){state=stored;selected=keys().find(c=>!state.guesses[c])||keys()[0]||'';by('grade').value=state.grade;}
+   recent=(safeGet(PREFIX+owner+'.recent')||[]);if(!Array.isArray(recent))recent=[];}
+  else recent=[];
+  render();
+ }
+ function button(label,cls,onClick){
+  const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=onClick;return b;
+ }
+ function select(c){if(!state||completed())return;selected=c;render();}
+ function paintBoard(){
+  const board=by('board'),scroll=board.scrollTop;board.replaceChildren();
+  if(!state)return;
+  const done=completed(),fixed=clues(state.line,state.seed,state.grade);
+  for(const word of state.cipher.split(' ')){
+   const wrap=document.createElement('span');wrap.className='crypto-word';
+   for(const c of word){
+    if(!ALPHABET.includes(c)){const punct=document.createElement('span');punct.className='crypto-punct';punct.textContent=c;wrap.append(punct);continue;}
+    const guess=state.guesses[c]||'';
+    const b=button('','crypto-letter',()=>select(c));b.dataset.cipher=c;b.dataset.selected=String(!done&&selected===c);b.dataset.fixed=String(!!fixed[c]);b.disabled=done;
+    b.setAttribute('aria-label','Cipher '+c+', '+(guess?'guess '+guess:'blank')+(fixed[c]?', given clue':''));
+    b.setAttribute('aria-pressed',String(!done&&selected===c));
+    const top=document.createElement('span');top.className='crypto-guess';top.textContent=guess||'·';
+    const below=document.createElement('span');below.className='crypto-symbol';below.textContent=c;
+    b.append(top,below);wrap.append(b);
+   }
+   board.append(wrap);
+  }
+  board.scrollTop=scroll;
+  if(!done&&selected){const matches=[...board.querySelectorAll('[data-selected=true]')],bounds=board.getBoundingClientRect();
+   if(matches.length&&!matches.some(n=>{const b=n.getBoundingClientRect();return b.top>=bounds.top&&b.bottom<=bounds.bottom;})){const b=matches[0].getBoundingClientRect();if(b.height)board.scrollTop+=b.top-bounds.top-10;}
+  }
+ }
+ function render(){
+  const done=completed(),fixed=state?clues(state.line,state.seed,state.grade):{},isTask=done&&state.category==='task';
+  by('new').disabled=!owner||busy;by('grade').disabled=busy;by('undo').disabled=!state||done||busy||!state.history.length;
+  by('clear').disabled=!state||done||busy||!selected||!!fixed[selected]||!state.guesses[selected];
+  by('reset').disabled=!state||done||busy||!Object.keys(state.guesses).some(k=>!fixed[k]);
+  by('hint').disabled=!state||done||busy;
+  by('keyboard').hidden=!state||done;
+  by('source').hidden=!done;by('task').hidden=!isTask||!state.receipt;
+  by('retry').hidden=!(done&&!state.receipt)||busy;
+  text('source',done?LABELS[state.category]+(state.attribution?' · '+state.attribution:''):'');
+  text('progress',busy&&!state?'Fetching correspondence…':!state?'Select New puzzle to begin.':done?'Decoded!':Object.keys(state.guesses).filter(k=>keys().includes(k)).length+' / '+keys().length+' letters · '+state.grade);
+  text('status',error||(done?(state.receipt?(state.receipt.coins?'One coin recorded.':'This message’s coin was already earned.'):'Recording puzzle reward…'):''));
+  text('selection',!done&&selected?'Selected cipher '+selected:'');
+  text('task-title',isTask&&state.receipt?.task_title?state.receipt.task_title:'');
+  if(isTask&&state.receipt){
+   const result=state.actionResult;
+   text('task-status',result?({today:'Added to Today.',anytime:'Added to Anytime.',complete:result.bonus?'Task completed · ordinary reward + 5 bonus coins.':'Task was already completed or credited; no extra bonus.',dismiss:'Quest dismissed.',unavailable:'That task has changed or is no longer available. Nothing was added or completed.'}[result.action]||'Quest recorded.'):(state.pending?'Retry the same action if its result is uncertain.':'Entirely optional. Only choose Completed if you actually did it.'));
+   for(const action of ['anytime','today','complete','dismiss']){
+    const b=by('task-'+action);b.disabled=busy||!!result||!!(state.pending&&state.pending!==action);
+    b.hidden=!!result;
+   }
+  }
+  paintBoard();
+  const keyboard=by('keyboard');keyboard.replaceChildren();
+  if(state&&!done){
+   for(const letter of ALPHABET){
+    const used=Object.keys(state.guesses).find(k=>state.guesses[k]===letter);
+    const b=button(letter,'crypto-key',()=>guess(letter));b.dataset.used=String(!!used&&used!==selected);b.disabled=busy||!selected||!!fixed[selected]||letter===selected||!!(used&&used!==selected&&fixed[used]);
+    b.setAttribute('aria-label','Guess '+letter+(used?', assigned to '+used:''));
+    keyboard.append(b);
+   }
+  }
+ }
+ async function newPuzzle(){
+  if(!owner||busy)return;
+  if(state&&!completed()&&state.history.length&&!confirmAction('Leave this unfinished message and draw another?'))return;
+  if(state&&completed()&&(!state.receipt||state.pending&&!state.actionResult)&&!confirmAction('Leave this message with a reward or task action still unconfirmed?'))return;
+  if(state&&completed()&&state.category==='task'&&state.receipt&&!state.actionResult&&!state.pending&&!confirmAction('Leave this optional quest without adding or completing it?'))return;
+  const grade=by('grade').value;if(!GRADES.includes(grade))return;
+  const e=epoch,who=owner;busy=true;error='';render();
+  text('status','Drawing correspondence…');
+  try{
+   let s=seed(),kind=categoryFor(s),content,id=uuid(),dynamic=false;
+   // Only the two fresh Kae categories make a network request on a draw.
+   if(kind==='personal'||kind==='task'){
+    try{
+     let timer;const res=await Promise.race([request({owner:who,action:'draw',id,seed:s}),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),14000);})]).finally(()=>clearTimeout(timer));
+     if(res&&res.category===kind&&validMessage(res.line)&&!recent.includes(await fingerprint(res.line))){
+      content={line:res.line,category:kind,attribution:''};dynamic=true;
+     }
+    }catch{/* A failed or unavailable Kae request never prevents a puzzle. */}
+   }
+   if(e!==epoch||who!==owner)return;
+   if(!content){
+    // Try the chosen source first; after exhaustion permit other local sources.
+    // Dynamic categories have a deterministic local proclamation fallback.
+    for(let attempt=0;attempt<160;attempt++){
+     const candidate=localMessage(s),hash=await fingerprint(candidate.line);
+     if(!recent.includes(hash)){content=candidate;break;}
+     let next=seed();
+     if(attempt<60){for(let j=0;j<64&&categoryFor(next)!==kind;j++)next=seed();}
+     s=next;
+    }
+    content??=localMessage(s);
+    // A failed dynamic issue cannot collide with a local receipt ID.
+    id=uuid();
+   }
+   const cipher=encode(content.line,s),guesses=clues(content.line,s,grade);
+   state={...content,id,seed:s,grade,dynamic,cipher,guesses,history:[],receipt:null,pending:null,actionResult:null};
+   selected=keys().find(c=>!guesses[c])||keys()[0]||'';
+   persist();await remember(content.line);
+  }finally{if(e===epoch){busy=false;render();}}
+ }
+ function mutate(next,advance=false){
+  if(!state||completed()||busy||JSON.stringify(next)===JSON.stringify(state.guesses))return;
+  state.history=[...state.history.slice(-79),state.guesses];state.guesses=next;
+  if(advance){const letters=keys(),start=letters.indexOf(selected);for(let i=1;i<=letters.length;i++){const c=letters[(start+i)%letters.length];if(!next[c]){selected=c;break;}}}
+  error='';persist();render();if(completed())void claim();
+ }
+ function guess(letter){
+  if(!state||busy||completed()||!selected)return;
+  const fixed=clues(state.line,state.seed,state.grade);
+  if(fixed[selected]||Object.entries(fixed).some(([k,v])=>k!==selected&&v===letter))return;
+  mutate(assign(state.guesses,selected,letter),!!letter);
+ }
+ function undo(){if(!state||busy||completed()||!state.history.length)return;state.guesses=state.history.pop();persist();render();}
+ function hint(){
+  if(!state||busy||completed())return;
+  const fixed=clues(state.line,state.seed,state.grade);
+  const c=selected&&!fixed[selected]&&state.guesses[selected]!==correctLetter(state.line,state.seed,selected)?selected:keys().find(k=>!fixed[k]&&state.guesses[k]!==correctLetter(state.line,state.seed,k));
+  if(!c)return;const p=correctLetter(state.line,state.seed,c);selected=c;mutate(assign(state.guesses,c,p));if(!completed())text('status','Hint: cipher '+c+' means '+p+'.');
+ }
+ async function claim(){
+  if(!owner||!completed()||state.receipt||busy)return;
+  const who=owner,e=epoch,s=state;busy=true;error='';render();
+  try{
+   const data=await request({owner:who,action:'claim',id:s.id,seed:s.seed,cipher:s.cipher,guesses:s.guesses,dynamic:s.dynamic});
+   if(e!==epoch||state!==s)return;
+   if(!data||!Number.isInteger(data.coins))throw Error('Unconfirmed reward');
+   s.receipt=data;persist();
+  }catch{if(e===epoch)error='Solved! Reward not yet confirmed. Retry when connected.';}
+  finally{if(e===epoch){busy=false;render();}}
+ }
+ async function taskAction(action){
+  if(!owner||busy||!completed()||state.category!=='task'||!state.receipt||state.actionResult||state.pending&&state.pending!==action)return;
+  if(action==='complete'&&!state.pending&&!confirmAction('Have you actually completed “'+state.receipt.task_title+'”? This records the real task as completed.'))return;
+  const s=state,e=epoch;state.pending=action;persist();busy=true;error='';render();
+  try{
+   const data=await request({owner,action:'task',id:s.id,choice:action});
+   if(e!==epoch||state!==s)return;
+   if(!data?.action)throw Error('Unconfirmed action');
+   s.actionResult=data;persist();
+  }catch{if(e===epoch)error='Quest action not confirmed. Retry the same choice; no duplicate reward will be paid.';}
+  finally{if(e===epoch){busy=false;render();}}
+ }
+ by('new').onclick=()=>void newPuzzle();by('undo').onclick=undo;by('clear').onclick=()=>guess('');
+ by('reset').onclick=()=>state&&confirmAction('Clear your guesses? Given clues remain.')&&mutate(clues(state.line,state.seed,state.grade));
+ by('hint').onclick=hint;by('retry').onclick=()=>void claim();
+ for(const action of ['anytime','today','complete','dismiss'])by('task-'+action).onclick=()=>void taskAction(action);
+ document.addEventListener('keydown',e=>{
+  if(panel.classList.contains('hidden')||el('panel-play').classList.contains('hidden')||e.target.closest?.('input,textarea,[contenteditable]'))return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT'||!state||completed()||busy)return;
+  if(/^[a-zA-Z]$/.test(e.key)){e.preventDefault();guess(e.key.toUpperCase());}
+  else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();guess('');}
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const a=keys();select(a[(a.indexOf(selected)+a.length+(e.key==='ArrowRight'?1:-1))%a.length]);}
+ });
+ return {setOwner,open(){render();if(owner&&!state&&!busy&&!ready){ready=true;void newPuzzle();}else if(completed()&&!state.receipt)void claim();}};
+}
