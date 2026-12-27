@@ -27,6 +27,30 @@ window.catalogRows=[
 const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
 window.wordleSaved=[];window.kaedokuClaims=[];
 window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
+  if(name==='cryptogram'){
+   const {localMessage,categoryFor,taskMessage,proof,normalized}=await import(location.origin+'/js/cryptogram.js');
+   const cache=JSON.parse(localStorage.getItem('mock-cryptogram')||'{"claims":{},"issues":{},"actions":{}}');
+   const save=()=>localStorage.setItem('mock-cryptogram',JSON.stringify(cache));
+   window.cryptoCalls??=[];window.cryptoCalls.push(body.action);
+   if(body.action==='draw'){
+    if(window.cryptoDrawFail)return {data:null,error:{message:'offline'}};
+    const category=categoryFor(body.seed),line=category==='task'?taskMessage('Clear the kitchen counter',body.seed):'A royal observation: your dragon has an exceptionally distinguished nose.';
+    cache.issues[body.id]={category,line};save();return {data:{category,line},error:null};
+   }
+   if(body.action==='claim'){
+    const plain=proof(body.seed,body.cipher,body.guesses),expected=body.dynamic?cache.issues[body.id]?.line:localMessage(body.seed).line;
+    if(!plain||plain!==normalized(expected))return {data:null,error:{message:'Invalid proof'}};
+    const awarded=!cache.claims[body.id],data={coins:1,awarded,task_title:cache.issues[body.id]?.category==='task'?'Clear the kitchen counter':null};
+    cache.claims[body.id]=data;save();
+    if(window.cryptoLoseClaim){window.cryptoLoseClaim=false;return {data:null,error:{message:'response lost'}};}
+    return {data,error:null};
+   }
+   if(body.action==='task'){
+    const data=cache.actions[body.id]??{action:body.choice,task_id:'test-quest',bonus:body.choice==='complete'};
+    cache.actions[body.id]=data;save();if(window.cryptoLoseAction){window.cryptoLoseAction=false;return {data:null,error:{message:'response lost'}};}
+    return {data,error:null};
+   }
+  }
   if(name==='kaedoku-achievement'){const {validateGenerated}=await import(location.origin+'/js/kaedoku-generate.js');const r=validateGenerated(body.n,body.layout,body.solution);if(!r)return {data:null,error:{message:'Invalid generated solution'}};const awarded=!window.kaedokuClaims.includes(r.id);window.kaedokuClaims.push(r.id);return {data:{coins:r.tier==='fiendish'?5:2,awarded},error:null};}
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
@@ -933,6 +957,63 @@ await page.locator('#vault-restart').click();assert.equal(await vaultCells.count
 assert.match(await page.locator('#vault-reward').innerText(),/\+1/);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Gem Vault never uses shared Play claims');
 await page.locator('#back-gem-vault').click();
+// Cipher: deterministic source selection in this mock only, actual tap UI.
+const cryptoSeed=async(category)=>page.evaluate(async category=>{
+ const {categoryFor}=await import('./js/cryptogram.js');let s=1;while(categoryFor(s)!==category)s++;
+ const native=crypto.getRandomValues.bind(crypto);crypto.getRandomValues=a=>{if(a instanceof Uint32Array&&a.length===1){a[0]=s++;while(categoryFor(s)!==category)s++;return a;}return native(a);};
+},category);
+const cryptoState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.cryptogram.v1.')&&!k.endsWith('.recent')))));
+const cryptoSolve=async()=>{
+ const state=await cryptoState(),mapping=await page.evaluate(async seed=>{const {substitution}=await import('./js/cryptogram.js');return Object.entries(substitution(seed)).map(([p,c])=>[c,p]);},state.seed);
+ for(const [c,p] of mapping){
+  if(!state.cipher.includes(c)||state.guesses[c]===p)continue;
+  await page.locator('#crypto-board [data-cipher="'+c+'"]').first().click();
+  await page.locator('#crypto-keyboard button').filter({hasText:new RegExp('^'+p+'$')}).click();
+ }
+ await page.waitForFunction(()=>document.querySelector('#crypto-progress').textContent==='Decoded!');
+};
+await cryptoSeed('inspiration');
+await page.locator('#open-cryptogram').click();
+await page.locator('#crypto-board .crypto-letter').first().waitFor();
+assert.equal(await page.locator('#crypto-source').isVisible(),false);assert.equal(await page.locator('#crypto-task').isVisible(),false);
+assert.equal(await page.evaluate(()=>window.cryptoCalls?.length||0),0,'ordinary draw is entirely local');
+const initial=await cryptoState(),unfilled=await page.evaluate(()=>Array.from(document.querySelectorAll('#crypto-board [data-cipher]')).find(x=>x.dataset.fixed==='false').dataset.cipher);
+await page.locator('#crypto-board [data-cipher="'+unfilled+'"]').first().click();
+const key=await page.locator('#crypto-keyboard button:enabled').first().innerText();
+await page.locator('#crypto-keyboard button:enabled').first().click();
+assert.equal(await page.locator('#crypto-board [data-cipher="'+unfilled+'"] .crypto-guess').evaluateAll((nodes,key)=>nodes.every(n=>n.textContent===key),key),true);
+await page.locator('#crypto-undo').click();
+assert.deepEqual((await cryptoState()).guesses,initial.guesses);
+await page.locator('#crypto-hint').click();const hintState=await cryptoState();
+assert.ok(Object.keys(hintState.guesses).length>Object.keys(initial.guesses).length);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
+assert.deepEqual((await cryptoState()).guesses,hintState.guesses);
+assert.equal(await page.locator('#crypto-source').isVisible(),false);
+assert.ok(await page.locator('#crypto-keyboard').evaluate(n=>n.getBoundingClientRect().right<=innerWidth));
+await page.evaluate(()=>window.cryptoLoseClaim=true);
+await cryptoSolve();await page.locator('#crypto-retry').waitFor();await page.locator('#crypto-retry').click();
+await page.waitForFunction(()=>document.querySelector('#crypto-status').textContent.includes('One coin recorded'));
+assert.equal(await page.locator('#crypto-source').isVisible(),true);assert.equal(await page.locator('#crypto-task').isVisible(),false);
+assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).claims).length),1);
+await cryptoSeed('personal');await page.evaluate(()=>window.cryptoDrawFail=true);
+await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
+assert.equal((await cryptoState()).dynamic,false);assert.equal(await page.locator('#crypto-source').isVisible(),false);
+await page.evaluate(()=>{window.cryptoDrawFail=false;window.confirm=()=>true;});
+await cryptoSeed('task');await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
+assert.equal((await cryptoState()).category,'task');assert.equal(await page.locator('#crypto-task').isVisible(),false);
+await cryptoSolve();await page.locator('#crypto-task-complete').waitFor();
+assert.equal(await page.locator('#crypto-task-title').textContent(),'Clear the kitchen counter');
+assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),0,'solving must never select a task action');
+await page.evaluate(()=>window.confirm=()=>false);await page.locator('#crypto-task-complete').click();
+assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),0);
+await page.evaluate(()=>{window.confirm=()=>true;window.cryptoLoseAction=true;});await page.locator('#crypto-task-complete').click();
+await page.waitForFunction(()=>document.querySelector('#crypto-status').textContent.includes('not confirmed'));
+assert.equal(await page.locator('#crypto-task-today').isDisabled(),true);await page.locator('#crypto-task-complete').click();
+await page.waitForFunction(()=>document.querySelector('#crypto-task-status').textContent.includes('5 bonus'));
+assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),1);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
+assert.match(await page.locator('#crypto-task-status').textContent(),/5 bonus/);assert.equal(await page.locator('#crypto-task-complete').isVisible(),false);
+await page.locator('#back-cryptogram').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.getByRole('button',{name:'Cancel Tea'}).waitFor();
