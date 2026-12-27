@@ -136,3 +136,29 @@ export function findTopicFatigue(candidate,history=[],replacedTitle='',accepted=
  }
  return null;
 }
+
+// Explicit durable preference, independent of feedback retention and completion.
+// The guard covers the title AND detail; mere listening/reading is not creation.
+export const CREATIVE_PREFERENCE="Dawn does not enjoy being assigned to compose songs, poems, lyrics, rhymes, haiku, ballads, or similar verse. Never suggest writing, composing, improvising or performing such an assignment, even as a joke. Completion is NOT evidence of enjoyment.";
+export function violatesCreativePreference(record){
+ const text=typeof record==='string'?record:[record?.title,record?.detail].filter(Boolean).join(' ');
+ const verse=/\b(song[s]?|poem[s]?|poetry|lyric[s]?|haiku[s]?|limerick[s]?|ballad[s]?|sonnet[s]?|couplet[s]?|jingle[s]?|rhyme[s]?|verse[s]?|rap[s]?|ode[s]?|anthem[s]?|ditty|ditties|serenade[s]?)\b/i;
+ const create=/\b(compos\w*|writ\w*|creat\w*|mak\w*|invent\w*|draft\w*|craft\w*|sing\w*|perform\w*|improvis\w*|recit\w*|pen\w*|scribbl\w*|rhym\w*|chant\w*)\b/i;
+ return verse.test(text)&&create.test(text)||/\b(serenade|rhyme about|wax poetic|put .* to verse)\b/i.test(text);
+}
+export function purposefulSuggestion(record){
+ if(violatesCreativePreference(record))return false;
+ const title=String(record?.title||'');
+ // Novel cryptogram quests should have a tangible practical benefit, not an
+ // imaginative exercise about an object. Restrict category and action together.
+ return ['cleaning','household','life_admin','movement'].includes(record?.category)
+ && /\b(clean|wipe|wash|scrub|sort|put|clear|organize|organise|check|inspect|dust|tidy|fold|refill|replace|gather|pack|unpack|recycle|discard|file|label|water|stretch|walk|drink|eat|brush|charge|empty|sweep|mop|vacuum|take out|set aside|prepare|review|restock|rinse|dry|move)\b/i.test(title)
+ && !/\b(imaginar\w*|pretend|fictional|compose|song|poem|ballad|decree|tribute|haiku|limerick|riddle|joke|roleplay)\b/i.test(title);
+}
+
+// Interleaved 10-slot cycle: 4 existing, 3 purposeful, 3 playful. Count only
+// persisted suggestions; replacements participate in the same cycle.
+export function threeModes(offset,count){
+ const cycle=['existing','purposeful','playful','existing','playful','purposeful','existing','playful','existing','purposeful'];
+ return Array.from({length:count},(_,i)=>cycle[(Math.max(0,offset)+i)%cycle.length]);
+}

@@ -280,6 +280,21 @@ try{
  assert.equal(cleared.feedback,'positive','Clearing/regenerating preserves feedback history');
  await a.query('rollback');
  console.log('PASS Three Things reactions: explicit neutral, choices, RLS, history preservation');
+ await a.query('begin');
+ await a.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+ await a.query('set local role authenticated');
+ const linkedTask=(await a.query("insert into public.tasks(owner_id,title,status,difficulty,reward_coins) values($1,'Linked Three Things task','open','tiny',2) returning id",[owner])).rows[0].id;
+ const linkedPick=(await a.query("insert into public.three_things(owner_id,title,task_id) values($1,'Linked Three Things task',$2) returning id",[owner,linkedTask])).rows[0].id;
+ await a.query("select public.three_things_act($1,'complete','Done')",[linkedPick]);
+ assert.equal((await a.query("select status from public.tasks where id=$1",[linkedTask])).rows[0].status,'completed');
+ assert.equal((await a.query("select count(*)::int n from public.tasks where title='Linked Three Things task'")).rows[0].n,1);
+ assert.equal((await a.query("select count(*)::int n from public.reward_ledger where task_id=$1 and reason='task_completed'",[linkedTask])).rows[0].n,1);
+ await a.query('savepoint repeat_linked');
+ await assert.rejects(a.query("select public.three_things_act($1,'complete','Again')",[linkedPick]),/no longer active/);
+ await a.query('rollback to savepoint repeat_linked');
+ await a.query('rollback');
+ console.log('PASS Three Things linked task completes existing record once');
+
 
  // A user message and Kae's reply share a transaction timestamp.
  // Insert the reply first to prove the snapshot supplies human-before-dragon order.

@@ -1,19 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateQuest,generateCreativeQuest,questConflict} from '../supabase/functions/cryptogram/creative-quest.js';
-const suggestion={title:'Fold a tiny paper lantern',detail:'Try a scrap of patterned paper, for my royal collection.',category:'creative',difficulty:'tiny'};
+const suggestion={title:'Sort a handful of craft scraps',detail:'Put reusable pieces in one place, for my royal collection.',category:'household',difficulty:'tiny'};
 const raw={suggestion};
 test('creative quests validate schema, reject similar tasks, repeats and overused topics',()=>{
  assert.deepEqual(validateQuest(raw),suggestion);
- assert.equal(validateQuest(raw,[{title:'Fold a paper lantern'}]),null);
- assert.equal(validateQuest(raw,[],[{title:'Fold a paper lantern',feedback:'rejected'}]),null);
+ assert.equal(validateQuest(raw,[{title:'Sort craft scraps'}]),null);
+ assert.equal(validateQuest(raw,[],[{title:'Sort craft scraps',feedback:'rejected'}]),null);
  assert.equal(validateQuest({suggestion:{...suggestion,difficulty:'large'}}),null);
  assert.equal(validateQuest({suggestion:{...suggestion,title:'🎉 invalid'}}),null);
  const now=new Date();
  assert.equal(validateQuest({suggestion:{...suggestion,title:'Wipe the bedroom mirror'}},[],[{title:'Dust bedroom shelf',created_at:now.toISOString()},{title:'Sweep bedroom carpet',created_at:now.toISOString()}],now),null);
  assert.equal(questConflict(null),false);
- assert.equal(questConflict({title:suggestion.title,tasks:[{title:'Fold a paper lantern'}]}),true);
- assert.equal(questConflict({title:suggestion.title,tasks:[{title:'FOLD A TINY PAPER LANTERN'}]}),false);
+ assert.equal(questConflict({title:suggestion.title,tasks:[{title:'Sort craft scraps'}]}),true);
+ assert.equal(questConflict({title:suggestion.title,tasks:[{title:'SORT A HANDFUL OF CRAFT SCRAPS'}]}),false);
  assert.equal(questConflict({title:suggestion.title,tasks:[],partial:true}),true);
 });
 function fakeDb({open=[],count=open.length}={}){

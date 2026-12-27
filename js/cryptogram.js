@@ -97,17 +97,36 @@ export function drawKindFor(seed){
  return kind==='quote'?(rng(seed^0xB3918D01)()<0.5?'original':null):kind;
 }
 export const FRESH_KINDS=Object.freeze(['original','humor','inspiration','dragon']);
+// Reject stock formulae before comparison, and compare compact contiguous phrases,
+// sentence openings/closings and substantial content overlap. Legacy proof is unchanged.
+const stock=/\b(by royal decree|hear ye inhabitants of the estate|let the record show|it has come to his lordship|a matter of grave draconic importance|for the avoidance of doubt|from the desk of kaelthar vexmoor|an official notice from the hoard|this is not negotiable|you may thank me later|i expect applause|no dragon has ever misplaced anything|all complaints must be submitted in triplicate)\b/i;
+const phraseWords=value=>normalized(value).match(/[A-Z]+(?:'[A-Z]+)?|[0-9]+/g)||[];
+export function stockFormula(line){return stock.test(phraseWords(line).join(' '));}
 export function repeatedPhrase(line,previous=[]){
- const shingles=value=>{
-  const words=normalized(value).match(/[A-Z]+(?:'[A-Z]+)?|[0-9]+/g)||[];
-  const phrases=[];
-  for(let i=0;i+6<=words.length;i++){
-   const phrase=words.slice(i,i+6).join(' ');if(phrase.length>=24)phrases.push(phrase);
-  }
-  return phrases;
- };
- const key=normalized(line),wanted=new Set(shingles(line));
- return previous.some(other=>normalized(other)===key||shingles(other).some(p=>wanted.has(p)));
+ const words=phraseWords(line),key=words.join(' ');
+ const shingles=words=>{const result=new Set();for(let i=0;i+4<=words.length;i++){const phrase=words.slice(i,i+4).join(' ');if(phrase.length>=17)result.add(phrase);}return result;};
+ const wanted=shingles(words);
+ const content=words=>new Set(words.filter(x=>x.length>=4&&!['THAT','THIS','WITH','FROM','HAVE','WILL','YOUR','THEIR','THERE','THESE','THOSE','JUST','WHEN','WHAT','WERE','BEEN','INTO','THAN','THEM','THEN'].includes(x)));
+ const a=content(words);
+ return previous.some(other=>{const w=phraseWords(other),b=content(w),overlap=[...a].filter(x=>b.has(x)).length;
+  return w.join(' ')===key||[...shingles(w)].some(p=>wanted.has(p))
+   ||(words.length>=7&&w.length>=7&&(words.slice(0,3).join(' ')===w.slice(0,3).join(' ')||words.slice(-3).join(' ')===w.slice(-3).join(' ')))
+   ||(overlap>=5&&overlap/Math.min(a.size,b.size)>=.8&&overlap/(a.size+b.size-overlap)>=.55);
+ });
+}
+export const DRAW_WEIGHTS=Object.freeze({quote:11,original:11,humor:19,inspiration:16,dragon:16,personal:15,task:12});
+export function shuffledDraws(seed){
+ const random=rng(seed),bag=Object.entries(DRAW_WEIGHTS).flatMap(([kind,n])=>Array(n).fill(kind));
+ for(let i=bag.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]];}
+ return bag;
+}
+export function seedForKind(seed,kind){
+ const random=rng(seed^0x8291da3c);let candidate=seed;
+ for(let i=0;i<4096;i++){
+  if((drawKindFor(candidate)??'quote')===kind)return candidate;
+  candidate=Math.floor(random()*4294967296);
+ }
+ return candidate;
 }
 export function recentPromptLines(history,kind){
  // Pure generic writing doesn't need estate notes or actual personal tasks.
@@ -116,7 +135,7 @@ export function recentPromptLines(history,kind){
  return [...candidates.filter(x=>x.category===kind),...candidates.filter(x=>x.category!==kind)].slice(0,8).map(x=>x.line);
 }
 function pick(a,r){return a[Math.floor(r()*a.length)];}
-export function creativeQuestFor(seed){return categoryFor(seed)==='task'&&rng(seed^0x8712A9AF)()<0.5;}
+export function creativeQuestFor(seed){return categoryFor(seed)==='task'&&rng(seed^0x8712A9AF)()<0.15;}
 export function localMessage(seed){
  const r=rng(seed^0x7189a23),selected=categoryFor(seed);
  let category=selected,attribution='',line;
@@ -133,7 +152,20 @@ export function localMessage(seed){
 }
 export function taskMessage(title,seed){
  const r=rng(seed^0x887313);
- return clean(pick(['My optional decree','A modest request from the crown','A quest, should you choose to accept it','Consider this a royal invitation'],r)+': '+title+'. '+pick(['I shall supervise from a cushion.','There is no deadline on this decree.','You may decline. I shall survive.','The hoard salutes tiny victories.','I promise to look suitably impressed.'],r));
+ const formats=[
+  t=>`${t}. Your dragon considers this a perfectly respectable use of a spare moment.`,
+  t=>`If the mood takes you, ${t}. Kae will not be checking up on you.`,
+  t=>`The estate could benefit from one small thing: ${t}.`,
+  t=>`${t}. I shall reserve my most dignified approving nod for the occasion.`,
+  t=>`Nothing monumental today. ${t}, if convenient.`,
+  t=>`A small opportunity has presented itself: ${t}. Even dragons appreciate practical triumphs.`,
+  t=>`${t}. Sometimes the tiniest victories deserve the largest dragon.`,
+  t=>`My attention has wandered toward a rather mundane possibility: ${t}.`,
+  t=>`${t}. I offer this idea in the full spirit of optional correspondence.`,
+  t=>`Not everything in the estate requires a ceremony. ${t}, if you wish.`
+ ];
+ const line=clean(pick(formats,r)(title));
+ return validMessage(line)?line:clean(title+'. Your participation is entirely optional.');
 }
 // A Sattolo shuffle is bijective and has no fixed points.
 export function substitution(seed){
