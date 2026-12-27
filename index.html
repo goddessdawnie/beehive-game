@@ -31,6 +31,7 @@ try{if(localStorage.getItem('beehive-theme')==='dark')document.documentElement.d
 <div id="crypto-keyboard" aria-label="Choose a replacement letter"></div></div></div>
 <div class="crypto-controls"><button type="button" id="crypto-undo">Undo</button><button type="button" id="crypto-clear">Clear letter</button><button type="button" id="crypto-hint">Hint</button><button type="button" id="crypto-reset">Reset</button></div>
 <p id="crypto-source" hidden></p>
+<div id="crypto-answer" hidden><p id="crypto-plaintext"></p><button type="button" id="crypto-copy">Copy message</button> <span id="crypto-copy-status" class="muted" role="status" aria-live="polite"></span></div>
 <p id="crypto-status" role="status" aria-live="polite"></p><button type="button" id="crypto-retry" hidden>Retry reward</button>
 <div id="crypto-task" hidden><h3>Optional quest</h3><p id="crypto-task-title"></p><p id="crypto-task-detail" hidden></p><p id="crypto-task-status" role="status"></p>
 <div class="crypto-controls"><button type="button" id="crypto-task-anytime">Add to Anytime</button><button type="button" id="crypto-task-today">Add to Today</button><button type="button" id="crypto-task-complete">Completed</button><button type="button" id="crypto-task-dismiss">Dismiss</button></div></div>

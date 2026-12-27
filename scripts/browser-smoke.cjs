@@ -974,11 +974,31 @@ const cryptoSolve=async()=>{
  }
  await page.waitForFunction(()=>document.querySelector('#crypto-progress').textContent==='Decoded!');
 };
+const assertAnswerHidden=async()=>{
+ assert.equal(await page.locator('#crypto-answer').isVisible(),false);
+ assert.equal(await page.locator('#crypto-plaintext').textContent(),'','no plaintext left in the solving DOM');
+ assert.equal(await page.locator('#crypto-copy-status').textContent(),'','no stale clipboard status');
+};
+const assertAnswerCopy=async()=>{
+ const solvedState=await cryptoState();
+ assert.equal(await page.locator('#crypto-answer').isVisible(),true);
+ assert.equal(await page.locator('#crypto-plaintext').textContent(),solvedState.line,'original case and punctuation');
+ assert.ok(await page.locator('#crypto-copy').evaluate(n=>n.getBoundingClientRect().height>=44),'mobile-sized copy button');
+ if(solvedState.attribution)assert.ok((await page.locator('#crypto-source').textContent()).includes(solvedState.attribution));
+ const before=await page.evaluate(()=>JSON.stringify(localStorage.getItem('mock-cryptogram')));
+ await page.evaluate(()=>{window.cryptoCopied=null;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.cryptoCopied=text;}}});});
+ await page.locator('#crypto-copy').click();
+ await page.waitForFunction(()=>document.querySelector('#crypto-copy-status').textContent==='Copied!');
+ assert.equal(await page.evaluate(()=>window.cryptoCopied),solvedState.line,'only original message copied, without category/attribution');
+ assert.deepEqual(await cryptoState(),solvedState,'copy does not change saved puzzle');
+ assert.equal(await page.evaluate(()=>JSON.stringify(localStorage.getItem('mock-cryptogram'))),before,'copy neither awards nor acts on quests');
+};
 await cryptoSeed('quote');
 await page.locator('#open-cryptogram').click();
 await page.locator('#crypto-board .crypto-letter').first().waitFor();
 assert.equal(await page.locator('#crypto-source').isVisible(),false);assert.equal(await page.locator('#crypto-task').isVisible(),false);
 assert.equal(await page.evaluate(()=>window.cryptoCalls?.length||0),0,'verified quote draw is entirely local');
+await assertAnswerHidden();
 const initial=await cryptoState(),unfilled=await page.evaluate(()=>Array.from(document.querySelectorAll('#crypto-board [data-cipher]')).find(x=>x.dataset.fixed==='false').dataset.cipher);
 await page.locator('#crypto-board [data-cipher="'+unfilled+'"]').first().click();
 const key=await page.locator('#crypto-keyboard button:enabled').first().innerText();
@@ -1056,7 +1076,14 @@ assert.equal(await cursorPosition(),[...hintState.cipher].findIndex(c=>/[A-Z]/.t
 assert.equal(await page.locator('#crypto-source').isVisible(),false);
 assert.ok(await page.locator('#crypto-keyboard').evaluate(n=>n.getBoundingClientRect().right<=innerWidth));
 await page.evaluate(()=>window.cryptoLoseClaim=true);
-await cryptoSolve();await page.locator('#crypto-retry').waitFor();await page.locator('#crypto-retry').click();
+await cryptoSolve();await page.locator('#crypto-retry').waitFor();
+assert.ok((await cryptoState()).attribution,'verified quote fixture has attribution');
+await assertAnswerCopy(); // readable and copyable before a reward retry succeeds
+await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('Permission denied');}}}));
+await page.locator('#crypto-copy').click();
+await page.waitForFunction(()=>document.querySelector('#crypto-copy-status').textContent.includes('manually'));
+assert.equal(await page.locator('#crypto-plaintext').textContent(),(await cryptoState()).line,'manual-selection fallback stays visible');
+await page.locator('#crypto-retry').click();
 await page.waitForFunction(()=>document.querySelector('#crypto-status').textContent.includes('One coin recorded'));
 assert.equal(await page.locator('#crypto-source').isVisible(),true);assert.equal(await page.locator('#crypto-task').isVisible(),false);assert.equal(await page.locator('#crypto-input-tray').isVisible(),false,'no keyboard obscures a solved message');
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).claims).length),1);
@@ -1065,6 +1092,7 @@ await cryptoSeed('dragon');
 await page.evaluate(()=>{window.cryptoCustomLine='My royal decree: no dragon has ever misplaced anything, merely concealed it strategically.';window.cryptoCalls=[];});
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
 assert.equal((await cryptoState()).dynamic,true);assert.equal(await page.locator('#crypto-source').isVisible(),false);
+await assertAnswerHidden();
 assert.deepEqual(await page.evaluate(()=>window.cryptoCalls),['draw']);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
 await cryptoSeed('dragon');
@@ -1080,6 +1108,7 @@ assert.equal((await cryptoState()).category,'original');assert.equal(await page.
 await cryptoSolve();await page.waitForFunction(()=>document.querySelector('#crypto-status').textContent.includes('One coin recorded'));
 assert.deepEqual(await page.evaluate(()=>window.cryptoCalls),['draw','claim']);
 assert.match(await page.locator('#crypto-source').textContent(),/An original saying/);assert.equal(await page.locator('#crypto-task').isVisible(),false);
+await assertAnswerCopy();
 await page.evaluate(()=>window.cryptoCustomLine=null);
 await cryptoSeed('personal');await page.evaluate(()=>window.cryptoDrawFail=true);
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
@@ -1089,6 +1118,7 @@ await cryptoSeed('task');await page.locator('#crypto-new').click();await page.lo
 assert.equal((await cryptoState()).category,'task');assert.equal(await page.locator('#crypto-task').isVisible(),false);assert.equal(await page.locator('#crypto-task-detail').isVisible(),false);
 await cryptoSolve();await page.locator('#crypto-task-complete').waitFor();assert.equal(await page.locator('#crypto-task-detail').innerText(),'A small royal experiment.');
 assert.equal(await page.locator('#crypto-task-title').textContent(),'Clear the kitchen counter');
+await assertAnswerCopy();
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),0,'solving must never select a task action');
 await page.evaluate(()=>window.confirm=()=>false);await page.locator('#crypto-task-complete').click();
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),0);
@@ -1099,12 +1129,14 @@ await page.waitForFunction(()=>document.querySelector('#crypto-task-status').tex
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),1);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
 assert.match(await page.locator('#crypto-task-status').textContent(),/5 bonus/);assert.equal(await page.locator('#crypto-task-complete').isVisible(),false);
+await assertAnswerCopy();
 // Regression from Dawn's Android screenshot: long words must not silently
 // become two words; true word gaps must be visibly larger than letter gaps.
 await cryptoSeed('personal');
 await page.evaluate(()=>{window.cryptoLayoutLine='An ordinary day can hold extraordinary things, even when the kindly dragon is pondering the finer points of a wildly improbable plan of incomprehensibilities.';window.confirm=()=>true;});
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
 const layoutState=await cryptoState();assert.match(layoutState.line,/extraordinary/);
+await assertAnswerHidden();
 const layoutCursor=layoutState.cipher.lastIndexOf(layoutState.cipher.match(/[A-Z]/g).at(-1));await tapPosition(layoutCursor);assert.equal(await cursorPosition(),layoutCursor);
 const layoutSnapshot=()=>page.evaluate(()=>{
  const board=document.querySelector('#crypto-board'),bounds=board.getBoundingClientRect();
