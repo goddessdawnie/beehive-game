@@ -788,7 +788,8 @@ const lastUnseen=await page.evaluate(async()=>{
  const {puzzleBank,puzzleGrades}=await import('./js/kaedoku-puzzles.js');
  const key=Object.keys(localStorage).find(k=>k.startsWith('beehive.kaedoku.v1.')&&k.endsWith('.meta'));
  const meta=JSON.parse(localStorage.getItem(key)),s=JSON.parse(localStorage.getItem(key.slice(0,-5)));
- const index=puzzleGrades[9].findIndex((g,i)=>g==='easy'&&i!==s.index);
+ const {hasBalancedTerritories}=await import('./js/kaedoku-generate.js');
+ const index=puzzleGrades[9].findIndex((g,i)=>g==='easy'&&i!==s.index&&hasBalancedTerritories(9,puzzleBank[9][i]));
  meta.seen[9]=puzzleBank[9].map((_,i)=>i).filter(i=>i!==index);
  localStorage.setItem(key,JSON.stringify(meta));
  return {key,index,layout:puzzleBank[9][index],claimed:meta.claimed};
@@ -1099,3 +1100,4 @@ console.log('PASS mocked browser viewport '+viewport.width+'x'+viewport.height+'
 }
 await browser.close();server.close();
 })().catch(e=>{console.error(e);process.exit(1)});
+
