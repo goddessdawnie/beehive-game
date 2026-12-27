@@ -113,6 +113,21 @@ try{
  assert.equal((await a.query('select sum(coins_delta)::int total from public.reward_ledger where owner_id=$1',[cryptoOwner])).rows[0].total,16);
  console.log('PASS concurrent generated quest creation and completion');
 
+ // Concurrent fresh messages with the same hash must issue at most once.
+ const freshOwner=randomUUID(),freshA=randomUUID(),freshB=randomUUID(),freshHash='7'.repeat(64);
+ await a.query('insert into auth.users values ($1)',[freshOwner]);
+ for(const id of [freshA,freshB])await a.query("select public.cryptogram_reserve_fresh($1,$2,77,'dragon')",[freshOwner,id]);
+ for(const client of [a,b]){await client.query('begin');await client.query('set local role service_role');}
+ const finishFresh=(client,id)=>client.query('select public.cryptogram_finish_fresh($1,$2,$3) v',[freshOwner,id,freshHash]).then(r=>r.rows[0].v);
+ assert.equal(await finishFresh(a,freshA),true);
+ const competingFresh=finishFresh(b,freshB);await blocked(observer,b,a);await a.query('commit');
+ assert.equal(await competingFresh,false);await b.query('commit');
+ await a.query('select public.cryptogram_claim($1,$2,77,$3,true)',[freshOwner,freshA,freshHash]);
+ assert.equal((await a.query('select sum(coins_delta)::int total from public.reward_ledger where owner_id=$1',[freshOwner])).rows[0].total,1);
+ assert.equal((await a.query('select count(*)::int n from public.tasks where owner_id=$1',[freshOwner])).rows[0].n,0);
+ console.log('PASS concurrent fresh-message duplicate rejection');
+
+
  // Vault spending takes the same owner pet row lock used by care and the
  // shop. Two concurrent five-coin purchases with only five coins cannot both
  // succeed. This uses a dedicated disposable owner, never Dawn's ledger.

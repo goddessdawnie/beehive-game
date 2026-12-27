@@ -28,13 +28,14 @@ const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
 window.wordleSaved=[];window.kaedokuClaims=[];
 window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   if(name==='cryptogram'){
-   const {localMessage,categoryFor,taskMessage,proof,normalized}=await import(location.origin+'/js/cryptogram.js');
+   const {localMessage,drawKindFor,taskMessage,proof,normalized}=await import(location.origin+'/js/cryptogram.js');
    const cache=JSON.parse(localStorage.getItem('mock-cryptogram')||'{"claims":{},"issues":{},"actions":{}}');
    const save=()=>localStorage.setItem('mock-cryptogram',JSON.stringify(cache));
    window.cryptoCalls??=[];window.cryptoCalls.push(body.action);
    if(body.action==='draw'){
     if(window.cryptoDrawFail)return {data:null,error:{message:'offline'}};
-    const category=categoryFor(body.seed),line=category==='task'?taskMessage('Clear the kitchen counter',body.seed):(window.cryptoLayoutLine||'A royal observation: your dragon has an exceptionally distinguished nose.');
+    window.cryptoLastAvoid=body.avoid;
+    const category=drawKindFor(body.seed),line=category==='task'?taskMessage('Clear the kitchen counter',body.seed):(window.cryptoCustomLine||window.cryptoLayoutLine||'A royal observation: your dragon has an exceptionally distinguished nose.');
     cache.issues[body.id]={category,line};save();return {data:{category,line},error:null};
    }
    if(body.action==='claim'){
@@ -960,10 +961,10 @@ assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Gem Vault never u
 await page.locator('#back-gem-vault').click();
 // Cipher: deterministic source selection in this mock only, actual tap UI.
 const cryptoSeed=async(category)=>page.evaluate(async category=>{
- const {categoryFor}=await import('./js/cryptogram.js');let s=1;while(categoryFor(s)!==category)s++;
- const native=crypto.getRandomValues.bind(crypto);crypto.getRandomValues=a=>{if(a instanceof Uint32Array&&a.length===1){a[0]=s++;while(categoryFor(s)!==category)s++;return a;}return native(a);};
+ const {categoryFor,drawKindFor}=await import('./js/cryptogram.js');const matches=s=>category==='quote'?categoryFor(s)==='quote'&&drawKindFor(s)===null:drawKindFor(s)===category;let s=1;while(!matches(s))s++;
+ const native=crypto.getRandomValues.bind(crypto);crypto.getRandomValues=a=>{if(a instanceof Uint32Array&&a.length===1){a[0]=s++;while(!matches(s))s++;return a;}return native(a);};
 },category);
-const cryptoState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.cryptogram.v1.')&&!k.endsWith('.recent')))));
+const cryptoState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.cryptogram.v1.')&&!k.endsWith('.recent')&&!k.endsWith('.phrases')))));
 const cryptoSolve=async()=>{
  const state=await cryptoState(),mapping=await page.evaluate(async seed=>{const {substitution}=await import('./js/cryptogram.js');return Object.entries(substitution(seed)).map(([p,c])=>[c,p]);},state.seed);
  for(const [c,p] of mapping){
@@ -973,11 +974,11 @@ const cryptoSolve=async()=>{
  }
  await page.waitForFunction(()=>document.querySelector('#crypto-progress').textContent==='Decoded!');
 };
-await cryptoSeed('inspiration');
+await cryptoSeed('quote');
 await page.locator('#open-cryptogram').click();
 await page.locator('#crypto-board .crypto-letter').first().waitFor();
 assert.equal(await page.locator('#crypto-source').isVisible(),false);assert.equal(await page.locator('#crypto-task').isVisible(),false);
-assert.equal(await page.evaluate(()=>window.cryptoCalls?.length||0),0,'ordinary draw is entirely local');
+assert.equal(await page.evaluate(()=>window.cryptoCalls?.length||0),0,'verified quote draw is entirely local');
 const initial=await cryptoState(),unfilled=await page.evaluate(()=>Array.from(document.querySelectorAll('#crypto-board [data-cipher]')).find(x=>x.dataset.fixed==='false').dataset.cipher);
 await page.locator('#crypto-board [data-cipher="'+unfilled+'"]').first().click();
 const key=await page.locator('#crypto-keyboard button:enabled').first().innerText();
@@ -1018,6 +1019,27 @@ await cryptoSolve();await page.locator('#crypto-retry').waitFor();await page.loc
 await page.waitForFunction(()=>document.querySelector('#crypto-status').textContent.includes('One coin recorded'));
 assert.equal(await page.locator('#crypto-source').isVisible(),true);assert.equal(await page.locator('#crypto-task').isVisible(),false);assert.equal(await page.locator('#crypto-input-tray').isVisible(),false,'no keyboard obscures a solved message');
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).claims).length),1);
+// A fresh ordinary message uses one draw, no model calls while solving.
+await cryptoSeed('dragon');
+await page.evaluate(()=>{window.cryptoCustomLine='My royal decree: no dragon has ever misplaced anything, merely concealed it strategically.';window.cryptoCalls=[];});
+await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
+assert.equal((await cryptoState()).dynamic,true);assert.equal(await page.locator('#crypto-source').isVisible(),false);
+assert.deepEqual(await page.evaluate(()=>window.cryptoCalls),['draw']);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
+await cryptoSeed('dragon');
+await page.evaluate(()=>{window.confirm=()=>true;window.cryptoCustomLine='Listen well! No dragon has ever misplaced anything, merely concealed it strategically. So there.';});
+await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
+assert.equal((await cryptoState()).dynamic,false,'shared phrase rejected, local fallback');
+assert.ok((await page.evaluate(()=>window.cryptoLastAvoid)).some(x=>x.includes('no dragon has ever misplaced')));
+assert.ok(!(await cryptoState()).line.includes('no dragon has ever misplaced'));
+await cryptoSeed('original');
+await page.evaluate(()=>{window.cryptoCustomLine='The moon is a silver button on the coat of a very absentminded giant.';window.cryptoCalls=[];});
+await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
+assert.equal((await cryptoState()).category,'original');assert.equal(await page.locator('#crypto-source').isVisible(),false);
+await cryptoSolve();await page.waitForFunction(()=>document.querySelector('#crypto-status').textContent.includes('One coin recorded'));
+assert.deepEqual(await page.evaluate(()=>window.cryptoCalls),['draw','claim']);
+assert.match(await page.locator('#crypto-source').textContent(),/An original saying/);assert.equal(await page.locator('#crypto-task').isVisible(),false);
+await page.evaluate(()=>window.cryptoCustomLine=null);
 await cryptoSeed('personal');await page.evaluate(()=>window.cryptoDrawFail=true);
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
 assert.equal((await cryptoState()).dynamic,false);assert.equal(await page.locator('#crypto-source').isVisible(),false);
