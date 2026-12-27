@@ -27,6 +27,7 @@ window.catalogRows=[
 const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
 window.wordleSaved=[];window.kaedokuClaims=[];
 window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
+  if(name==='kaedoku-achievement'){const {validateGenerated}=await import(location.origin+'/js/kaedoku-generate.js');const r=validateGenerated(body.n,body.layout,body.solution);if(!r)return {data:null,error:{message:'Invalid generated solution'}};const awarded=!window.kaedokuClaims.includes(r.id);window.kaedokuClaims.push(r.id);return {data:{coins:r.tier==='fiendish'?5:2,awarded},error:null};}
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
@@ -644,8 +645,11 @@ await page.evaluate(()=>{window.registryRows=[{game_key:'sudoku',enabled:false}]
 assert.equal(await page.locator('#play-library').isVisible(),true);assert.equal(await page.locator('#play-sudoku').isVisible(),false);
 await page.evaluate(()=>{window.registryError=true;document.dispatchEvent(new Event('visibilitychange'));});await page.waitForFunction(()=>document.querySelector('#game-registry-status').textContent.includes('could not refresh'));
 assert.equal(await page.locator('#open-sudoku').isVisible(),false);
-// Kaedoku uses the actual Play tab and does not call a server to play.
+// Kaedoku uses the actual Play tab and generates locally without calling a server.
+await page.evaluate(()=>{window.originalKaeRandom=Math.random;Math.random=()=>0.1;});
 await page.locator('#open-kaedoku').click();
+await page.locator('#kaedoku-grid [data-cell="48"]').waitFor();await page.locator('#kaedoku-new:enabled').waitFor();
+await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
 assert.equal(await page.locator('#play-kaedoku').isVisible(),true);
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),49);
 const kaedokuCell=page.locator('#kaedoku-grid [data-cell="0"]');
@@ -720,11 +724,13 @@ await page.locator('#kaedoku-undo').click();await page.locator('#kaedoku-undo').
 assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-size').selectOption('9');
 // Deterministically choose the hard band and check the visible grade.
-await page.evaluate(()=>{window.originalKaeRandom=Math.random;Math.random=()=>0.8;});
+await page.evaluate(()=>{window.originalKaeRandom=Math.random;let i=0;Math.random=()=>i++===0?0.8:20261226/4294967296;});
 await page.locator('#kaedoku-new').click();
+await page.locator('#kaedoku-grid [data-cell="80"]').waitFor();await page.locator('#kaedoku-new:enabled').waitFor();
 await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),81);
 assert.equal(await page.locator('#kaedoku-difficulty').innerText(),'Difficulty: Hard');
+assert.equal(await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('beehive.kaedoku.v1.')&&!k.endsWith('.meta'));return !!JSON.parse(localStorage.getItem(k)).generated;}),true,'Hard puzzle should be freshly generated');
 assert.ok(await page.locator('#kaedoku-grid').evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),'Kaedoku must not overflow the viewport');
 const beforeHints=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark));
 await page.locator('#kaedoku-hint').click();const hint1=await page.locator('#kaedoku-hint-text').innerText();assert.ok(hint1.length);
@@ -789,9 +795,12 @@ const lastUnseen=await page.evaluate(async()=>{
 });
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();
 await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
-await page.locator('#kaedoku-new').click();
+// Simulate a browser where the Worker is unavailable so the saved deck is exercised.
+await page.evaluate(()=>{window.savedWorker=window.Worker;window.Worker=function(){throw Error('Worker unavailable');};});
+await page.locator('#kaedoku-new').click();await page.locator('#kaedoku-new:enabled').waitFor();
 assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.region).join('')),lastUnseen.layout);
-await page.locator('#kaedoku-new').click();
+await page.locator('#kaedoku-new').click();await page.locator('#kaedoku-new:enabled').waitFor();
+await page.evaluate(()=>{window.Worker=window.savedWorker;});
 const newDeck=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),lastUnseen.key);
 assert.equal(newDeck.seen[9].length,1);
 assert.notEqual(newDeck.seen[9][0],lastUnseen.index);
