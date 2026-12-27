@@ -986,6 +986,46 @@ await page.locator('#crypto-keyboard button:enabled').first().click();
 assert.equal(await page.locator('#crypto-board [data-cipher="'+unfilled+'"] .crypto-guess').evaluateAll((nodes,key)=>nodes.every(n=>n.textContent===key),key),true);
 await page.locator('#crypto-undo').click();
 assert.deepEqual((await cryptoState()).guesses,initial.guesses);
+// Regression: select a later occurrence, not the first tile for that cipher.
+const cursor=()=>page.locator('#crypto-board [data-active="true"]');
+const cursorPosition=async()=>{assert.equal(await cursor().count(),1);return Number(await cursor().getAttribute('data-position'));};
+const tapPosition=at=>page.locator('#crypto-board [data-position="'+at+'"]').click();
+const enterPlain=plain=>page.locator('#crypto-keyboard button').filter({hasText:new RegExp('^'+plain+'$')}).click();
+const cursorCase=await page.evaluate(async state=>{
+ const {substitution}=await import('./js/cryptogram.js');
+ const inverse=Object.fromEntries(Object.entries(substitution(state.seed)).map(([p,c])=>[c,p]));
+ const locations=[...state.cipher].map((c,at)=>({c,at})).filter(x=>/[A-Z]/.test(x.c)&&!state.guesses[x.c]);
+ const distinct=[...new Set(locations.map(x=>x.c))];
+ for(const {c,at} of locations){
+  if(state.cipher.indexOf(c)===at)continue;
+  const after=locations.find(x=>x.at>at&&x.c!==c),old=distinct[(distinct.indexOf(c)+1)%distinct.length];
+  if(after&&after.c!==old&&after.at>at+1)return {c,at,plain:inverse[c],next:after.at};
+ }
+ throw Error('Fixture must have a repeated occurrence whose physical successor differs from unique-letter order');
+},initial);
+await tapPosition(cursorCase.at);assert.equal(await cursorPosition(),cursorCase.at);
+assert.equal(await cursor().getAttribute('aria-current'),'true');
+assert.equal(await page.locator('#crypto-board [data-cipher="'+cursorCase.c+'"][data-selected="true"]').count(),await page.locator('#crypto-board [data-cipher="'+cursorCase.c+'"]').count(),'all matching letters remain highlighted');
+assert.notEqual(await cursor().evaluate(n=>getComputedStyle(n).boxShadow),'none','actual cursor has a distinct inset ring');
+await enterPlain(cursorCase.plain);
+assert.equal(await cursorPosition(),cursorCase.next,'next blank follows the exact tapped occurrence across a word boundary');
+assert.equal(await page.locator('#crypto-board [data-cipher="'+cursorCase.c+'"] .crypto-guess').evaluateAll((nodes,p)=>nodes.every(n=>n.textContent===p),cursorCase.plain),true);
+await tapPosition(cursorCase.at);await page.locator('#crypto-clear').click();assert.equal(await cursorPosition(),cursorCase.at);
+await page.locator('#crypto-undo').click();assert.equal(await cursorPosition(),cursorCase.at);
+await page.locator('#crypto-undo').click();assert.deepEqual((await cryptoState()).guesses,initial.guesses);
+const wrapCase=await page.evaluate(async state=>{
+ const {substitution}=await import('./js/cryptogram.js');
+ const inverse=Object.fromEntries(Object.entries(substitution(state.seed)).map(([p,c])=>[c,p]));
+ const blank=[...state.cipher].map((c,at)=>({c,at})).filter(x=>/[A-Z]/.test(x.c)&&!state.guesses[x.c]);
+ const last=blank.at(-1);return {...last,plain:inverse[last.c],next:blank.find(x=>x.c!==last.c).at};
+},initial);
+await tapPosition(wrapCase.at);await enterPlain(wrapCase.plain);assert.equal(await cursorPosition(),wrapCase.next,'wrap only after the last remaining blank');
+await page.locator('#crypto-undo').click();assert.deepEqual((await cryptoState()).guesses,initial.guesses);
+// Physical arrows navigate adjacent glyphs even when they already have clues.
+await tapPosition(cursorCase.at);
+const nextGlyph=[...initial.cipher].findIndex((c,i)=>i>cursorCase.at&&/[A-Z]/.test(c));
+await page.keyboard.press('ArrowRight');assert.equal(await cursorPosition(),nextGlyph);
+await page.keyboard.press('ArrowLeft');assert.equal(await cursorPosition(),cursorCase.at);
 // Put one correct and two incorrect mappings on the board via the touch keyboard.
 const hintSetup=await page.evaluate(async state=>{
  const {substitution}=await import('./js/cryptogram.js');
@@ -1012,6 +1052,7 @@ assert.equal(Object.keys(hintState.guesses).length,Object.keys(initial.guesses).
 assert.ok(Object.keys(hintState.guesses).length>Object.keys(initial.guesses).length);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
 assert.deepEqual((await cryptoState()).guesses,hintState.guesses);
+assert.equal(await cursorPosition(),[...hintState.cipher].findIndex(c=>/[A-Z]/.test(c)&&!hintState.guesses[c]));
 assert.equal(await page.locator('#crypto-source').isVisible(),false);
 assert.ok(await page.locator('#crypto-keyboard').evaluate(n=>n.getBoundingClientRect().right<=innerWidth));
 await page.evaluate(()=>window.cryptoLoseClaim=true);
@@ -1064,6 +1105,7 @@ await cryptoSeed('personal');
 await page.evaluate(()=>{window.cryptoLayoutLine='An ordinary day can hold extraordinary things, even when the kindly dragon is pondering the finer points of a wildly improbable plan of incomprehensibilities.';window.confirm=()=>true;});
 await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
 const layoutState=await cryptoState();assert.match(layoutState.line,/extraordinary/);
+const layoutCursor=layoutState.cipher.lastIndexOf(layoutState.cipher.match(/[A-Z]/g).at(-1));await tapPosition(layoutCursor);assert.equal(await cursorPosition(),layoutCursor);
 const layoutSnapshot=()=>page.evaluate(()=>{
  const board=document.querySelector('#crypto-board'),bounds=board.getBoundingClientRect();
  const words=[...board.querySelectorAll(':scope > .crypto-word')].map(word=>{
@@ -1108,6 +1150,7 @@ if(viewport.width<500){
  await page.waitForFunction(()=>!!document.querySelectorAll('#crypto-board .crypto-word')[5]?.style.getPropertyValue('--crypto-letter-size'));
  await assertLayout();
  assert.deepEqual(await cryptoState(),layoutState,'resizing cannot alter saved puzzle state');
+ assert.equal(await cursorPosition(),layoutCursor,'compaction and continued words preserve exact cursor identity');
  // With a whole long puzzle in the page flow, the mobile key tray must
  // remain visible when the player scrolls to the beginning of the board.
  await page.evaluate(()=>{const board=document.querySelector('#crypto-board');window.scrollTo(0,window.scrollY+board.getBoundingClientRect().top-35);});

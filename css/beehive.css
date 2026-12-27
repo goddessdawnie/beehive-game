@@ -137,6 +137,8 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .crypto-guess{font-weight:700;font-size:1.1rem;line-height:1.4;border-bottom:1px solid currentColor;width:85%;text-align:center}
 .crypto-symbol{font-size:.75rem;line-height:1.3;opacity:.8}
 .crypto-letter[data-selected=true]{background:#edbd55;color:#30220c;outline:2px solid #b48726;outline-offset:1px}
+/* Keep matching-letter highlights, with a distinct inset ring on the actual cursor tile. */
+.crypto-letter[data-active=true]{box-shadow:inset 0 0 0 2px #30220c}
 .crypto-letter[data-fixed=true] .crypto-guess{font-style:italic}
 .crypto-punct{flex:0 0 auto;align-self:center;padding:0 1px}
 #crypto-keyboard{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0 12px}

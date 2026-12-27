@@ -25,8 +25,18 @@ export function planWordLayout(widths,letters,available,gap=2,marker=16,minTile=
  }
  return {tile:null,segments};
 }
+// Navigate real character positions, not the list of distinct cipher letters.
+// Punctuation and spaces are never selectable; a complete mapping has no next blank.
+export function nextTileIndex(cipher,guesses,from=-1,step=1,skipFilled=true){
+ for(let distance=1;distance<=cipher.length;distance++){
+  const at=((from+step*distance)%cipher.length+cipher.length)%cipher.length;
+  const c=cipher[at];
+  if(ALPHABET.includes(c)&&(!skipFilled||!guesses[c]))return at;
+ }
+ return -1;
+}
 export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.randomUUID(),confirmAction=message=>window.confirm(message)}){
- let owner=null,epoch=0,state=null,recent=[],phrases=[],busy=false,selected='',error='',ready=false,lastBoardWidth=0;
+ let owner=null,epoch=0,state=null,recent=[],phrases=[],busy=false,selectedAt=-1,error='',ready=false,lastBoardWidth=0;
  const by=k=>el('crypto-'+k),panel=el('play-cryptogram');
  const text=(k,v)=>by(k).textContent=v;
  const persist=()=>{if(owner&&state&&!safeSet(PREFIX+owner,state))error='This device could not save progress.';};
@@ -35,10 +45,12 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  const avoidPhrase=line=>repeatedPhrase(line,phrases.filter(x=>x.category!=='task').map(x=>x.line));
  const completed=()=>!!state&&solved(state.cipher,state.guesses,state.line);
  const keys=()=>[...new Set(state?.cipher.match(/[A-Z]/g)||[])];
+ const selectedLetter=()=>state?.cipher[selectedAt]||'';
+ const initialTile=()=>{const blank=nextTileIndex(state.cipher,state.guesses);return blank>=0?blank:nextTileIndex(state.cipher,state.guesses,-1,1,false);};
  const validState=s=>!!s&&/^[0-9a-f-]{36}$/i.test(s.id)&&validSeed(s.seed)&&GRADES.includes(s.grade)&&validMessage(s.line)&&Object.hasOwn(LABELS,s.category)&&s.cipher===encode(s.line,s.seed)&&checkedGuesses(s.guesses)&&Array.isArray(s.history)&&s.history.every(checkedGuesses)&&Object.entries(clues(s.line,s.seed,s.grade)).every(([c,p])=>s.guesses[c]===p);
  function setOwner(next){
-  if(next===owner)return;epoch++;owner=next;busy=false;ready=false;state=null;selected='';error='';
-  if(owner){const stored=safeGet(PREFIX+owner);if(validState(stored)){state=stored;selected=keys().find(c=>!state.guesses[c])||keys()[0]||'';by('grade').value=state.grade;}
+  if(next===owner)return;epoch++;owner=next;busy=false;ready=false;state=null;selectedAt=-1;error='';
+  if(owner){const stored=safeGet(PREFIX+owner);if(validState(stored)){state=stored;selectedAt=initialTile();by('grade').value=state.grade;}
    recent=(safeGet(PREFIX+owner+'.recent')||[]);if(!Array.isArray(recent))recent=[];
    const savedHistory=safeGet(PREFIX+owner+'.phrases');
    phrases=Array.isArray(savedHistory)?savedHistory.filter(x=>x&&Object.hasOwn(LABELS,x.category)&&validMessage(x.line)).slice(0,60):[];
@@ -50,7 +62,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  function button(label,cls,onClick){
   const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=onClick;return b;
  }
- function select(c){if(!state||completed())return;selected=c;render();}
+ function select(at){if(!state||completed()||!Number.isInteger(at)||at<0||at>=state.cipher.length||!ALPHABET.includes(state.cipher[at]))return;selectedAt=at;render();}
  function layoutWords(board){
   const style=getComputedStyle(board);
   const available=board.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
@@ -84,25 +96,28 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  function paintBoard(){
   const board=by('board');board.replaceChildren();
   if(!state)return;
-  const done=completed(),fixed=clues(state.line,state.seed,state.grade);
+  const done=completed(),fixed=clues(state.line,state.seed,state.grade),selected=selectedLetter();
+  let position=0;
   for(const word of state.cipher.split(' ')){
    const wrap=document.createElement('span');wrap.className='crypto-word';
    for(const c of word){
+    const at=position++;
     if(!ALPHABET.includes(c)){const punct=document.createElement('span');punct.className='crypto-punct';punct.textContent=c;wrap.append(punct);continue;}
     const guess=state.guesses[c]||'';
-    const b=button('','crypto-letter',()=>select(c));b.dataset.cipher=c;b.dataset.selected=String(!done&&selected===c);b.dataset.fixed=String(!!fixed[c]);b.disabled=done;
+    const b=button('','crypto-letter',()=>select(at));b.dataset.cipher=c;b.dataset.position=String(at);b.dataset.selected=String(!done&&selected===c);b.dataset.active=String(!done&&selectedAt===at);b.dataset.fixed=String(!!fixed[c]);b.disabled=done;
+    if(!done&&selectedAt===at)b.setAttribute('aria-current','true');
     b.setAttribute('aria-label','Cipher '+c+', '+(guess?'guess '+guess:'blank')+(fixed[c]?', given clue':''));
     b.setAttribute('aria-pressed',String(!done&&selected===c));
     const top=document.createElement('span');top.className='crypto-guess';top.textContent=guess||'·';
     const below=document.createElement('span');below.className='crypto-symbol';below.textContent=c;
     b.append(top,below);wrap.append(b);
    }
-   board.append(wrap);
+   board.append(wrap);position++; // the space between words
   }
   layoutWords(board);
  }
  function render(){
-  const done=completed(),fixed=state?clues(state.line,state.seed,state.grade):{},isTask=done&&state.category==='task';
+  const done=completed(),fixed=state?clues(state.line,state.seed,state.grade):{},isTask=done&&state.category==='task',selected=selectedLetter();
   by('new').disabled=!owner||busy;by('grade').disabled=busy;by('undo').disabled=!state||done||busy||!state.history.length;
   by('clear').disabled=!state||done||busy||!selected||!!fixed[selected]||!state.guesses[selected];
   by('reset').disabled=!state||done||busy||!Object.keys(state.guesses).some(k=>!fixed[k]);
@@ -180,17 +195,18 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
    if(e!==epoch||who!==owner)return;
    const cipher=encode(content.line,s),guesses=clues(content.line,s,grade);
    state={...content,id,seed:s,grade,dynamic,cipher,guesses,history:[],receipt:null,pending:null,actionResult:null};
-   selected=keys().find(c=>!guesses[c])||keys()[0]||'';
+   selectedAt=initialTile();
    persist();await remember(content);
   }finally{if(e===epoch){busy=false;render();}}
  }
  function mutate(next,advance=false){
   if(!state||completed()||busy||JSON.stringify(next)===JSON.stringify(state.guesses))return;
   state.history=[...state.history.slice(-79),state.guesses];state.guesses=next;
-  if(advance){const letters=keys(),start=letters.indexOf(selected);for(let i=1;i<=letters.length;i++){const c=letters[(start+i)%letters.length];if(!next[c]){selected=c;break;}}}
+  if(advance){const at=nextTileIndex(state.cipher,next,selectedAt);if(at>=0)selectedAt=at;}
   error='';persist();render();if(completed())void claim();
  }
  function guess(letter){
+  const selected=selectedLetter();
   if(!state||busy||completed()||!selected)return;
   const fixed=clues(state.line,state.seed,state.grade);
   if(fixed[selected]||Object.entries(fixed).some(([k,v])=>k!==selected&&v===letter))return;
@@ -201,7 +217,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   if(!state||busy||completed())return;
   const result=applyHint(state.cipher,state.guesses,state.seed,()=>randomSeed()/4294967296);
   if(result.removed.length){mutate(result.guesses);text('status','Hint: cleared '+result.removed.length+' incorrect '+(result.removed.length===1?'letter':'letters')+'. Your correct guesses remain.');}
-  else if(result.added){selected=result.added.cipher;mutate(result.guesses);if(!completed())text('status','Hint: cipher '+result.added.cipher+' means '+result.added.plain+'.');}
+  else if(result.added){const at=state.cipher.indexOf(result.added.cipher,Math.max(0,selectedAt));selectedAt=at>=0?at:state.cipher.indexOf(result.added.cipher);mutate(result.guesses);if(!completed())text('status','Hint: cipher '+result.added.cipher+' means '+result.added.plain+'.');}
  }
  async function claim(){
   if(!owner||!completed()||state.receipt||busy)return;
@@ -242,7 +258,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT'||!state||completed()||busy)return;
   if(/^[a-zA-Z]$/.test(e.key)){e.preventDefault();guess(e.key.toUpperCase());}
   else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();guess('');}
-  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const a=keys();select(a[(a.indexOf(selected)+a.length+(e.key==='ArrowRight'?1:-1))%a.length]);}
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();select(nextTileIndex(state.cipher,state.guesses,selectedAt,e.key==='ArrowRight'?1:-1,false));}
  });
  return {setOwner,open(){render();if(owner&&!state&&!busy&&!ready){ready=true;void newPuzzle();}else if(completed()&&!state.receipt)void claim();}};
 }
