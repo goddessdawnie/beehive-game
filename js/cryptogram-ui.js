@@ -49,7 +49,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  const initialTile=()=>{const blank=nextTileIndex(state.cipher,state.guesses);return blank>=0?blank:nextTileIndex(state.cipher,state.guesses,-1,1,false);};
  const validState=s=>!!s&&/^[0-9a-f-]{36}$/i.test(s.id)&&validSeed(s.seed)&&GRADES.includes(s.grade)&&validMessage(s.line)&&Object.hasOwn(LABELS,s.category)&&s.cipher===encode(s.line,s.seed)&&checkedGuesses(s.guesses)&&Array.isArray(s.history)&&s.history.every(checkedGuesses)&&Object.entries(clues(s.line,s.seed,s.grade)).every(([c,p])=>s.guesses[c]===p);
  function setOwner(next){
-  if(next===owner)return;epoch++;owner=next;busy=false;ready=false;state=null;selectedAt=-1;error='';
+  if(next===owner)return;epoch++;owner=next;busy=false;ready=false;state=null;selectedAt=-1;error='';text('copy-status','');
   if(owner){const stored=safeGet(PREFIX+owner);if(validState(stored)){state=stored;selectedAt=initialTile();by('grade').value=state.grade;}
    recent=(safeGet(PREFIX+owner+'.recent')||[]);if(!Array.isArray(recent))recent=[];
    const savedHistory=safeGet(PREFIX+owner+'.phrases');
@@ -126,6 +126,9 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   by('source').hidden=!done;by('task').hidden=!isTask||!state.receipt;
   by('retry').hidden=!(done&&!state.receipt)||busy;
   text('source',done?LABELS[state.category]+(state.attribution?' · '+state.attribution:''):'');
+  by('answer').hidden=!done;
+  text('plaintext',done?state.line:'');
+  if(!done)text('copy-status','');
   text('progress',busy&&!state?'Fetching correspondence…':!state?'Select New puzzle to begin.':done?'Decoded!':Object.keys(state.guesses).filter(k=>keys().includes(k)).length+' / '+keys().length+' letters · '+state.grade);
   text('status',error||(done?(state.receipt?(state.receipt.coins?'One coin recorded.':'This message’s coin was already earned.'):'Recording puzzle reward…'):''));
   text('selection',!done&&selected?'Selected cipher '+selected:'');
@@ -219,6 +222,17 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   if(result.removed.length){mutate(result.guesses);text('status','Hint: cleared '+result.removed.length+' incorrect '+(result.removed.length===1?'letter':'letters')+'. Your correct guesses remain.');}
   else if(result.added){const at=state.cipher.indexOf(result.added.cipher,Math.max(0,selectedAt));selectedAt=at>=0?at:state.cipher.indexOf(result.added.cipher);mutate(result.guesses);if(!completed())text('status','Hint: cipher '+result.added.cipher+' means '+result.added.plain+'.');}
  }
+ async function copyMessage(){
+  if(!completed())return;
+  const s=state,e=epoch;
+  let feedback;
+  try{
+   if(!navigator.clipboard?.writeText)throw Error('Clipboard unavailable');
+   await navigator.clipboard.writeText(s.line);
+   feedback='Copied!';
+  }catch{feedback='Unable to copy. Select the message text to copy it manually.';}
+  if(e===epoch&&s===state&&completed())text('copy-status',feedback);
+ }
  async function claim(){
   if(!owner||!completed()||state.receipt||busy)return;
   const who=owner,e=epoch,s=state;busy=true;error='';render();
@@ -251,7 +265,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  }
  by('new').onclick=()=>void newPuzzle();by('undo').onclick=undo;by('clear').onclick=()=>guess('');
  by('reset').onclick=()=>state&&confirmAction('Clear your guesses? Given clues remain.')&&mutate(clues(state.line,state.seed,state.grade));
- by('hint').onclick=hint;by('retry').onclick=()=>void claim();
+ by('hint').onclick=hint;by('retry').onclick=()=>void claim();by('copy').onclick=()=>void copyMessage();
  for(const action of ['anytime','today','complete','dismiss'])by('task-'+action).onclick=()=>void taskAction(action);
  document.addEventListener('keydown',e=>{
   if(panel.classList.contains('hidden')||el('panel-play').classList.contains('hidden')||e.target.closest?.('input,textarea,[contenteditable]'))return;
