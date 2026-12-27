@@ -2,7 +2,7 @@
 // for saved games and the server's independent reward check.
 export const ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const GRADES=['Gentle','Classic','Tricky','Fiendish'];
-export const LABELS={quote:'Public-domain quotation',humor:'A joke',inspiration:'A little encouragement',dragon:'Dragon proclamation',personal:'Personal correspondence from Kae',task:'An optional quest from Kae'};
+export const LABELS={quote:'Public-domain quotation',original:'An original saying',humor:'A joke',inspiration:'A little encouragement',dragon:'Dragon proclamation',personal:'Personal correspondence from Kae',task:'An optional quest from Kae'};
 const quotes=[
  ['Brevity is the soul of wit.','William Shakespeare, Hamlet'],
  ['There is nothing either good or bad, but thinking makes it so.','William Shakespeare, Hamlet'],
@@ -89,6 +89,31 @@ export function rng(seed){
 }
 export function categoryFor(seed){
  const r=rng(seed)();return r<.22?'quote':r<.41?'humor':r<.57?'inspiration':r<.73?'dragon':r<.88?'personal':'task';
+}
+// V1 local seed→message mapping above/below remains frozen for existing
+// puzzles. This only chooses whether to request a fresh message on a new draw.
+export function drawKindFor(seed){
+ const kind=categoryFor(seed);
+ return kind==='quote'?(rng(seed^0xB3918D01)()<0.5?'original':null):kind;
+}
+export const FRESH_KINDS=Object.freeze(['original','humor','inspiration','dragon']);
+export function repeatedPhrase(line,previous=[]){
+ const shingles=value=>{
+  const words=normalized(value).match(/[A-Z]+(?:'[A-Z]+)?|[0-9]+/g)||[];
+  const phrases=[];
+  for(let i=0;i+6<=words.length;i++){
+   const phrase=words.slice(i,i+6).join(' ');if(phrase.length>=24)phrases.push(phrase);
+  }
+  return phrases;
+ };
+ const key=normalized(line),wanted=new Set(shingles(line));
+ return previous.some(other=>normalized(other)===key||shingles(other).some(p=>wanted.has(p)));
+}
+export function recentPromptLines(history,kind){
+ // Pure generic writing doesn't need estate notes or actual personal tasks.
+ const candidates=history.filter(x=>x&&validMessage(x.line)&&
+  (kind==='personal'?x.category==='personal':FRESH_KINDS.includes(x.category)||x.category==='quote'));
+ return [...candidates.filter(x=>x.category===kind),...candidates.filter(x=>x.category!==kind)].slice(0,8).map(x=>x.line);
 }
 function pick(a,r){return a[Math.floor(r()*a.length)];}
 export function creativeQuestFor(seed){return categoryFor(seed)==='task'&&rng(seed^0x8712A9AF)()<0.5;}

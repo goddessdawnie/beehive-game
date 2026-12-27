@@ -114,3 +114,37 @@ test('creative quests remain concealed and never create tasks until an explicit 
  assert.equal(await reserve(who,randomUUID(),'personal'),null);
  assert.equal((await q("select has_function_privilege('authenticated','public.cryptogram_reserve_creative(uuid,uuid,bigint)','EXECUTE') allowed"))[0].allowed,false);
 });
+
+test('fresh correspondence is reserved once, deduplicated across devices, and has no quest side effects',async()=>{
+ const who=randomUUID(),second=randomUUID(),id=randomUUID(),otherId=randomUUID(),hash='9'.repeat(64);
+ await q('insert into auth.users values ($1),($2)',[who,second]);
+ const reserveFresh=(owner,id,kind='dragon')=>rpc('cryptogram_reserve_fresh',[owner,id,77,kind]);
+ const finishFresh=(owner,id,h=hash)=>rpc('cryptogram_finish_fresh',[owner,id,h]);
+ assert.ok((await reserveFresh(who,id)).reserved);assert.equal(await reserveFresh(who,id),null);
+ assert.ok((await reserveFresh(second,id)).reserved);
+ assert.ok((await reserveFresh(who,otherId,'original')).reserved);
+ await assert.rejects(claim(who,id,hash,true),/does not match/);
+ assert.equal(await finishFresh(who,id),true);assert.equal(await finishFresh(who,id),false);
+ assert.equal(await finishFresh(who,otherId),false);assert.equal(await finishFresh(second,id),true);
+ assert.equal((await q('select count(*)::int n from reward_ledger where owner_id=$1',[who]))[0].n,0);
+ await assert.rejects(rpc('cryptogram_claim',[who,id,78,hash,true]),/does not match/);
+ assert.deepEqual(await claim(who,id,hash,true),{coins:1,awarded:true,task_title:null});
+ assert.deepEqual(await claim(who,id,hash,true),{coins:1,awarded:false,task_title:null});
+ await assert.rejects(action(who,id,'complete'),/No quest/);
+ assert.equal((await q('select count(*)::int n from tasks where owner_id=$1',[who]))[0].n,0);
+ const localHash='8'.repeat(64);await claim(who,randomUUID(),localHash,false);
+ assert.equal(await finishFresh(who,otherId,localHash),false);
+ for(let i=2;i<36;i++)assert.ok((await reserveFresh(who,randomUUID(),'humor')).reserved);
+ assert.equal(await reserveFresh(who,randomUUID()),null);
+ assert.ok((await reserve(who,randomUUID(),'personal')).reserved);
+ // Simulate earlier calls in a rolling 24-hour window without real API calls.
+ await q("update bee.cryptogram_issues set created_at=now()-interval '2 hours' where owner_id=$1 and kind in ('original','humor','inspiration','dragon')",[who]);
+ await q("insert into bee.cryptogram_issues(owner_id,puzzle_id,kind,seed,created_at) select $1,gen_random_uuid(),'inspiration',77,now()-interval '2 hours' from generate_series(1,124)",[who]);
+ assert.equal(await reserveFresh(who,randomUUID()),null);
+ assert.ok((await reserveFresh(second,randomUUID())).reserved);
+ await assert.rejects(reserveFresh(second,randomUUID(),'task'),/Invalid draw/);
+ for(const signature of ['cryptogram_reserve_fresh(uuid,uuid,bigint,text)','cryptogram_finish_fresh(uuid,uuid,text)']){
+  for(const [role,allowed] of [['anon',false],['authenticated',false],['service_role',true]])
+   assert.equal((await q('select has_function_privilege($1,$2,\'EXECUTE\') allowed',[role,'public.'+signature]))[0].allowed,allowed);
+ }
+});

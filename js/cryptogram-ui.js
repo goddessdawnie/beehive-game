@@ -1,4 +1,4 @@
-import {ALPHABET,GRADES,LABELS,categoryFor,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,fingerprint,validSeed} from './cryptogram.js';
+import {ALPHABET,GRADES,LABELS,categoryFor,drawKindFor,repeatedPhrase,recentPromptLines,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,fingerprint,validSeed} from './cryptogram.js';
 const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
@@ -26,19 +26,25 @@ export function planWordLayout(widths,letters,available,gap=2,marker=16,minTile=
  return {tile:null,segments};
 }
 export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.randomUUID(),confirmAction=message=>window.confirm(message)}){
- let owner=null,epoch=0,state=null,recent=[],busy=false,selected='',error='',ready=false,lastBoardWidth=0;
+ let owner=null,epoch=0,state=null,recent=[],phrases=[],busy=false,selected='',error='',ready=false,lastBoardWidth=0;
  const by=k=>el('crypto-'+k),panel=el('play-cryptogram');
  const text=(k,v)=>by(k).textContent=v;
  const persist=()=>{if(owner&&state&&!safeSet(PREFIX+owner,state))error='This device could not save progress.';};
- const remember=async(line)=>{const who=owner,e=epoch;const hash=await fingerprint(line);if(e!==epoch||who!==owner)return;recent=[hash,...recent.filter(h=>h!==hash)].slice(0,100);safeSet(PREFIX+owner+'.recent',recent);};
+ const addPhrase=content=>{phrases=[{category:content.category,line:content.line},...phrases.filter(x=>x.line!==content.line)].slice(0,60);};
+ const remember=async(content)=>{const who=owner,e=epoch;const hash=await fingerprint(content.line);if(e!==epoch||who!==owner)return;recent=[hash,...recent.filter(h=>h!==hash)].slice(0,100);addPhrase(content);safeSet(PREFIX+owner+'.recent',recent);safeSet(PREFIX+owner+'.phrases',phrases);};
+ const avoidPhrase=line=>repeatedPhrase(line,phrases.filter(x=>x.category!=='task').map(x=>x.line));
  const completed=()=>!!state&&solved(state.cipher,state.guesses,state.line);
  const keys=()=>[...new Set(state?.cipher.match(/[A-Z]/g)||[])];
  const validState=s=>!!s&&/^[0-9a-f-]{36}$/i.test(s.id)&&validSeed(s.seed)&&GRADES.includes(s.grade)&&validMessage(s.line)&&Object.hasOwn(LABELS,s.category)&&s.cipher===encode(s.line,s.seed)&&checkedGuesses(s.guesses)&&Array.isArray(s.history)&&s.history.every(checkedGuesses)&&Object.entries(clues(s.line,s.seed,s.grade)).every(([c,p])=>s.guesses[c]===p);
  function setOwner(next){
   if(next===owner)return;epoch++;owner=next;busy=false;ready=false;state=null;selected='';error='';
   if(owner){const stored=safeGet(PREFIX+owner);if(validState(stored)){state=stored;selected=keys().find(c=>!state.guesses[c])||keys()[0]||'';by('grade').value=state.grade;}
-   recent=(safeGet(PREFIX+owner+'.recent')||[]);if(!Array.isArray(recent))recent=[];}
-  else recent=[];
+   recent=(safeGet(PREFIX+owner+'.recent')||[]);if(!Array.isArray(recent))recent=[];
+   const savedHistory=safeGet(PREFIX+owner+'.phrases');
+   phrases=Array.isArray(savedHistory)?savedHistory.filter(x=>x&&Object.hasOwn(LABELS,x.category)&&validMessage(x.line)).slice(0,60):[];
+   // Saved V1 boards were issued before phrase history existed.
+   if(state&&!phrases.some(x=>x.line===state.line))addPhrase(state);}
+  else {recent=[];phrases=[];}
   render();
  }
  function button(label,cls,onClick){
@@ -139,35 +145,43 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   const e=epoch,who=owner;busy=true;error='';render();
   text('status','Drawing correspondence…');
   try{
-   let s=seed(),kind=categoryFor(s),content,id=uuid(),dynamic=false;
-   // Only the two fresh Kae categories make a network request on a draw.
-   if(kind==='personal'||kind==='task'){
+   let s=seed(),kind=categoryFor(s),fresh=drawKindFor(s),content,id=uuid(),dynamic=false;
+   // New messages normally come from a single bounded server draw. Verified
+   // public-domain quotations and network/budget fallbacks still work locally.
+   if(fresh){
     try{
-     let timer;const res=await Promise.race([request({owner:who,action:'draw',id,seed:s}),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),14000);})]).finally(()=>clearTimeout(timer));
-     if(res&&res.category===kind&&validMessage(res.line)&&!recent.includes(await fingerprint(res.line))){
-      content={line:res.line,category:kind,attribution:''};dynamic=true;
+     const avoid=fresh==='task'?[]:recentPromptLines(phrases,fresh);
+     let timer;const res=await Promise.race([request({owner:who,action:'draw',id,seed:s,avoid}),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),14000);})]).finally(()=>clearTimeout(timer));
+     if(res&&res.category===fresh&&validMessage(res.line)&&!recent.includes(await fingerprint(res.line))&&(fresh==='task'||!avoidPhrase(res.line))){
+      content={line:res.line,category:fresh,attribution:''};dynamic=true;
      }
-    }catch{/* A failed or unavailable Kae request never prevents a puzzle. */}
+    }catch{/* A failed or unavailable author never prevents a puzzle. */}
    }
    if(e!==epoch||who!==owner)return;
    if(!content){
     // Try the chosen source first; after exhaustion permit other local sources.
     // Dynamic categories have a deterministic local proclamation fallback.
+    let uniqueFallback=null;
     for(let attempt=0;attempt<160;attempt++){
      const candidate=localMessage(s),hash=await fingerprint(candidate.line);
-     if(!recent.includes(hash)){content=candidate;break;}
+     if(!recent.includes(hash)){
+      uniqueFallback??={seed:s,content:candidate};
+      if(!avoidPhrase(candidate.line)){content=candidate;break;}
+     }
      let next=seed();
      if(attempt<60){for(let j=0;j<64&&categoryFor(next)!==kind;j++)next=seed();}
      s=next;
     }
+    if(!content&&uniqueFallback){s=uniqueFallback.seed;content=uniqueFallback.content;}
     content??=localMessage(s);
     // A failed dynamic issue cannot collide with a local receipt ID.
     id=uuid();
    }
+   if(e!==epoch||who!==owner)return;
    const cipher=encode(content.line,s),guesses=clues(content.line,s,grade);
    state={...content,id,seed:s,grade,dynamic,cipher,guesses,history:[],receipt:null,pending:null,actionResult:null};
    selected=keys().find(c=>!guesses[c])||keys()[0]||'';
-   persist();await remember(content.line);
+   persist();await remember(content);
   }finally{if(e===epoch){busy=false;render();}}
  }
  function mutate(next,advance=false){
