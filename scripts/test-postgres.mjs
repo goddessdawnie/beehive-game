@@ -97,6 +97,21 @@ try{
  assert.equal((await a.query('select sum(coins_delta)::int total from public.reward_ledger where owner_id=$1',[cryptoOwner])).rows[0].total,8);
  assert.equal((await a.query('select count(*)::int n from public.tasks where owner_id=$1',[cryptoOwner])).rows[0].n,1);
  console.log('PASS concurrent cryptogram claims, explicit task completion and bonus replay');
+ // Generated quests likewise insert only one new task, even when two
+ // explicit completion requests arrive before the first commits.
+ const generatedId=randomUUID(),generatedHash='9'.repeat(64);
+ await a.query('select public.cryptogram_reserve_creative($1,$2,77)',[cryptoOwner,generatedId]);
+ await a.query("select public.cryptogram_finish_creative($1,$2,$3,'Fold a paper lantern','A tiny craft.','creative','tiny')",[cryptoOwner,generatedId,generatedHash]);
+ await a.query('select public.cryptogram_claim($1,$2,77,$3,true)',[cryptoOwner,generatedId,generatedHash]);
+ assert.equal((await a.query('select count(*)::int n from public.tasks where owner_id=$1',[cryptoOwner])).rows[0].n,1);
+ for(const client of [a,b]){await client.query('begin');await client.query('set local role service_role');}
+ const generatedComplete=c=>c.query("select public.cryptogram_task_action($1,$2,'complete') v",[cryptoOwner,generatedId]).then(r=>r.rows[0].v);
+ const generatedResult=await generatedComplete(a);assert.equal(generatedResult.bonus,true);
+ const generatedCompeting=generatedComplete(b);await blocked(observer,b,a);await a.query('commit');
+ assert.deepEqual(await generatedCompeting,generatedResult);await b.query('commit');
+ assert.equal((await a.query('select count(*)::int n from public.tasks where owner_id=$1',[cryptoOwner])).rows[0].n,2);
+ assert.equal((await a.query('select sum(coins_delta)::int total from public.reward_ledger where owner_id=$1',[cryptoOwner])).rows[0].total,16);
+ console.log('PASS concurrent generated quest creation and completion');
 
  // Vault spending takes the same owner pet row lock used by care and the
  // shop. Two concurrent five-coin purchases with only five coins cannot both

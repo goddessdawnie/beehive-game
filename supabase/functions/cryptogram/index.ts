@@ -1,6 +1,7 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import {categoryFor,clean,validMessage,validSeed,localMessage,proof,fingerprint,taskMessage,normalized} from "../../../js/cryptogram.js";
+import {categoryFor,creativeQuestFor,clean,validMessage,validSeed,localMessage,proof,fingerprint,taskMessage,normalized} from "../../../js/cryptogram.js";
 import {recentConversationMessages,compactRecentTaskActivity} from "../kae-chat/history-context.js";
+import {generateCreativeQuest,questConflict} from "./creative-quest.js";
 const origin="https://goddessdawnie.github.io";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers});
@@ -55,10 +56,22 @@ Deno.serve(async(req:Request)=>{
    if(!validSeed(seed))return reply({error:"Invalid seed"},400);
    const kind=categoryFor(seed);
    if(kind!=="task"&&kind!=="personal")return reply({error:"Not a fresh correspondence draw"},400);
+   const apiKey=Deno.env.get("DEEPSEEK_API_KEY");
+   if(kind==="task"&&creativeQuestFor(seed)&&apiKey){
+    const creative=await admin.rpc("cryptogram_reserve_creative",{p_owner:user.id,p_id:id,p_seed:seed});
+    if(creative.error)return reply({fallback:true});
+    if(creative.data?.reserved){
+     const quest=await generateCreativeQuest(db,user.id,creative.data.history,seed,apiKey).catch(()=>null);
+     if(!quest)return reply({fallback:true});
+     const line=taskMessage(quest.title,seed);
+     if(!validMessage(line))return reply({fallback:true});
+     const done=await admin.rpc("cryptogram_finish_creative",{p_owner:user.id,p_id:id,p_hash:await fingerprint(line),p_title:quest.title,p_detail:quest.detail,p_category:quest.category,p_difficulty:quest.difficulty});
+     return done.error||done.data!==true?reply({fallback:true}):reply({line,category:kind});
+    }
+   }
    const reserve=await admin.rpc("cryptogram_reserve",{p_owner:user.id,p_id:id,p_seed:seed,p_kind:kind});
    if(reserve.error||!reserve.data?.reserved)return reply({fallback:true});
-   // Tasks are actual selected Beehive records framed with a deterministic
-   // Kae flourish. No model call is needed to invent or reinterpret a chore.
+   // Other task draws use actual selected Beehive records; no AI needed.
    const line=kind==="task"?taskMessage(reserve.data.title,seed):await personalLine(db);
    if(!validMessage(line))return reply({fallback:true});
    const done=await admin.rpc("cryptogram_finish_issue",{p_owner:user.id,p_id:id,p_hash:await fingerprint(line)});
@@ -74,7 +87,13 @@ Deno.serve(async(req:Request)=>{
    return reply(data);
   }
   if(action==="task"&&["today","anytime","complete","dismiss"].includes(body.choice)){
-   const {data,error}=await admin.rpc("cryptogram_task_action",{p_owner:user.id,p_id:id,p_choice:body.choice});
+   let choice=body.choice;
+   if(choice!=="dismiss"){
+    const check=await admin.rpc("cryptogram_quest_check",{p_owner:user.id,p_id:id});
+    if(check.error)return reply({error:"Could not check current tasks"},503);
+    if(questConflict(check.data))choice="unavailable";
+   }
+   const {data,error}=await admin.rpc("cryptogram_task_action",{p_owner:user.id,p_id:id,p_choice:choice});
    if(error)return reply({error:"Could not confirm quest action"},409);
    return reply(data);
   }

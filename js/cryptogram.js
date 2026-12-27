@@ -91,6 +91,7 @@ export function categoryFor(seed){
  const r=rng(seed)();return r<.22?'quote':r<.41?'humor':r<.57?'inspiration':r<.73?'dragon':r<.88?'personal':'task';
 }
 function pick(a,r){return a[Math.floor(r()*a.length)];}
+export function creativeQuestFor(seed){return categoryFor(seed)==='task'&&rng(seed^0x8712A9AF)()<0.5;}
 export function localMessage(seed){
  const r=rng(seed^0x7189a23),selected=categoryFor(seed);
  let category=selected,attribution='',line;
@@ -144,6 +145,17 @@ export function clues(line,seed,grade){
  return Object.fromEntries(letters.slice(0,count).map(c=>[c,inverse[c]]));
 }
 export function correctLetter(line,seed,cipherLetter){return Object.keys(substitution(seed)).find(k=>substitution(seed)[k]===cipherLetter);}
+// A hint is a board-wide audit, never a function of the selected letter.
+export function applyHint(cipher,guesses,seed,random=Math.random){
+ const letters=[...new Set(cipher.match(/[A-Z]/g)||[])],key=substitution(seed);
+ const inverse=Object.fromEntries(Object.entries(key).map(([p,c])=>[c,p]));
+ const wrong=letters.filter(c=>guesses[c]&&guesses[c]!==inverse[c]);
+ if(wrong.length){const next={...guesses};for(const c of wrong)delete next[c];return {guesses:next,removed:wrong,added:null};}
+ const available=letters.filter(c=>!guesses[c]);
+ if(!available.length)return {guesses,removed:[],added:null};
+ const c=available[Math.min(available.length-1,Math.floor(random()*available.length))];
+ return {guesses:{...guesses,[c]:inverse[c]},removed:[],added:{cipher:c,plain:inverse[c]}};
+}
 export function validSeed(s){return Number.isInteger(s)&&s>=0&&s<=4294967295;}
 export function proof(seed,cipher,guesses){
  if(!validSeed(seed)||typeof cipher!=='string'||cipher.length>175||!checkedGuesses(guesses))return null;

@@ -41,6 +41,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
     const plain=proof(body.seed,body.cipher,body.guesses),expected=body.dynamic?cache.issues[body.id]?.line:localMessage(body.seed).line;
     if(!plain||plain!==normalized(expected))return {data:null,error:{message:'Invalid proof'}};
     const awarded=!cache.claims[body.id],data={coins:1,awarded,task_title:cache.issues[body.id]?.category==='task'?'Clear the kitchen counter':null};
+    if(data.task_title)data.task_detail='A small royal experiment.';
     cache.claims[body.id]=data;save();
     if(window.cryptoLoseClaim){window.cryptoLoseClaim=false;return {data:null,error:{message:'response lost'}};}
     return {data,error:null};
@@ -984,7 +985,29 @@ await page.locator('#crypto-keyboard button:enabled').first().click();
 assert.equal(await page.locator('#crypto-board [data-cipher="'+unfilled+'"] .crypto-guess').evaluateAll((nodes,key)=>nodes.every(n=>n.textContent===key),key),true);
 await page.locator('#crypto-undo').click();
 assert.deepEqual((await cryptoState()).guesses,initial.guesses);
+// Put one correct and two incorrect mappings on the board via the touch keyboard.
+const hintSetup=await page.evaluate(async state=>{
+ const {substitution}=await import('./js/cryptogram.js');
+ const inverse=Object.fromEntries(Object.entries(substitution(state.seed)).map(([p,c])=>[c,p]));
+ const open=[...new Set(state.cipher.match(/[A-Z]/g))].filter(c=>!state.guesses[c]);
+ const [a,b,c,d]=open,correct=inverse[a],used=new Set([...Object.values(state.guesses),correct]);
+ const wrongB='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find(p=>!used.has(p)&&p!==b&&p!==inverse[b]);used.add(wrongB);
+ const wrongC='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find(p=>!used.has(p)&&p!==c&&p!==inverse[c]);
+ return {a,b,c,d,correct,wrongB,wrongC};
+},initial);
+for(const [cipher,plain] of [[hintSetup.a,hintSetup.correct],[hintSetup.b,hintSetup.wrongB],[hintSetup.c,hintSetup.wrongC]]){
+ await page.locator('#crypto-board [data-cipher="'+cipher+'"]').first().click();
+ await page.locator('#crypto-keyboard button').filter({hasText:new RegExp('^'+plain+'$')}).click();
+}
+await page.locator('#crypto-board [data-cipher="'+hintSetup.d+'"]').first().click();
+const mixed=await cryptoState();
+await page.locator('#crypto-hint').click();
+assert.deepEqual((await cryptoState()).guesses,{...initial.guesses,[hintSetup.a]:hintSetup.correct});
+assert.match(await page.locator('#crypto-status').innerText(),/cleared 2 incorrect letters/);
+await page.locator('#crypto-undo').click();assert.deepEqual((await cryptoState()).guesses,mixed.guesses);
+await page.locator('#crypto-hint').click();
 await page.locator('#crypto-hint').click();const hintState=await cryptoState();
+assert.equal(Object.keys(hintState.guesses).length,Object.keys(initial.guesses).length+2);
 assert.ok(Object.keys(hintState.guesses).length>Object.keys(initial.guesses).length);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-cryptogram').click();
 assert.deepEqual((await cryptoState()).guesses,hintState.guesses);
@@ -1000,8 +1023,8 @@ await page.locator('#crypto-new').click();await page.locator('#crypto-new:enable
 assert.equal((await cryptoState()).dynamic,false);assert.equal(await page.locator('#crypto-source').isVisible(),false);
 await page.evaluate(()=>{window.cryptoDrawFail=false;window.confirm=()=>true;});
 await cryptoSeed('task');await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
-assert.equal((await cryptoState()).category,'task');assert.equal(await page.locator('#crypto-task').isVisible(),false);
-await cryptoSolve();await page.locator('#crypto-task-complete').waitFor();
+assert.equal((await cryptoState()).category,'task');assert.equal(await page.locator('#crypto-task').isVisible(),false);assert.equal(await page.locator('#crypto-task-detail').isVisible(),false);
+await cryptoSolve();await page.locator('#crypto-task-complete').waitFor();assert.equal(await page.locator('#crypto-task-detail').innerText(),'A small royal experiment.');
 assert.equal(await page.locator('#crypto-task-title').textContent(),'Clear the kitchen counter');
 assert.equal(await page.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('mock-cryptogram')).actions).length),0,'solving must never select a task action');
 await page.evaluate(()=>window.confirm=()=>false);await page.locator('#crypto-task-complete').click();

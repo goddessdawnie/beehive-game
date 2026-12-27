@@ -27,3 +27,20 @@ test('guess replacement is one-to-one, global, undo-friendly and rejects self ma
  assert.equal(proof(2,'AAAA',{A:'B',C:'B'}),null);
  const quest=taskMessage('Clear the kitchen counter',77);assert.match(quest,/Clear the kitchen counter/);assert.ok(validMessage(quest));
 });
+
+test('Hint audits the whole board before revealing one random missing letter',async()=>{
+ const {applyHint,creativeQuestFor}=await import('../js/cryptogram.js');
+ const seed=77,cipher=encode('The dragon guards his glittering treasure.',seed);
+ const letters=[...new Set(cipher.match(/[A-Z]/g))],inverse=Object.fromEntries(Object.entries(substitution(seed)).map(([p,c])=>[c,p]));
+ const [a,b,c]=letters,wrong={ [a]:inverse[a],[b]:inverse[c],[c]:inverse[b] };
+ const result=applyHint(cipher,wrong,seed,()=>{throw Error('Must not choose a new letter');});
+ assert.deepEqual(result,{guesses:{[a]:inverse[a]},removed:[b,c],added:null});
+ assert.deepEqual(wrong,{[a]:inverse[a],[b]:inverse[c],[c]:inverse[b]});
+ const first=applyHint(cipher,result.guesses,seed,()=>0),last=applyHint(cipher,result.guesses,seed,()=>0.99999);
+ assert.deepEqual(first.added,{cipher:b,plain:inverse[b]});
+ assert.deepEqual(last.added,{cipher:letters.at(-1),plain:inverse[letters.at(-1)]});
+ assert.equal(Object.keys(first.guesses).length,2);assert.equal(first.guesses[a],inverse[a]);
+ let tasks=0,creative=0;
+ for(let s=0;s<20000;s++){if(categoryFor(s)==='task')tasks++;if(creativeQuestFor(s)){assert.equal(categoryFor(s),'task');creative++;}}
+ assert.ok(creative/tasks>0.45&&creative/tasks<0.55,String(creative/tasks));
+});

@@ -1,4 +1,4 @@
-import {ALPHABET,GRADES,LABELS,categoryFor,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,correctLetter,fingerprint,validSeed} from './cryptogram.js';
+import {ALPHABET,GRADES,LABELS,categoryFor,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,fingerprint,validSeed} from './cryptogram.js';
 const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
@@ -60,6 +60,8 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   text('status',error||(done?(state.receipt?(state.receipt.coins?'One coin recorded.':'This message’s coin was already earned.'):'Recording puzzle reward…'):''));
   text('selection',!done&&selected?'Selected cipher '+selected:'');
   text('task-title',isTask&&state.receipt?.task_title?state.receipt.task_title:'');
+  text('task-detail',isTask&&state.receipt?.task_detail?state.receipt.task_detail:'');
+  by('task-detail').hidden=!isTask||!state.receipt?.task_detail;
   if(isTask&&state.receipt){
    const result=state.actionResult;
    text('task-status',result?({today:'Added to Today.',anytime:'Added to Anytime.',complete:result.bonus?'Task completed · ordinary reward + 5 bonus coins.':'Task was already completed or credited; no extra bonus.',dismiss:'Quest dismissed.',unavailable:'That task has changed or is no longer available. Nothing was added or completed.'}[result.action]||'Quest recorded.'):(state.pending?'Retry the same action if its result is uncertain.':'Entirely optional. Only choose Completed if you actually did it.'));
@@ -134,9 +136,9 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  function undo(){if(!state||busy||completed()||!state.history.length)return;state.guesses=state.history.pop();persist();render();}
  function hint(){
   if(!state||busy||completed())return;
-  const fixed=clues(state.line,state.seed,state.grade);
-  const c=selected&&!fixed[selected]&&state.guesses[selected]!==correctLetter(state.line,state.seed,selected)?selected:keys().find(k=>!fixed[k]&&state.guesses[k]!==correctLetter(state.line,state.seed,k));
-  if(!c)return;const p=correctLetter(state.line,state.seed,c);selected=c;mutate(assign(state.guesses,c,p));if(!completed())text('status','Hint: cipher '+c+' means '+p+'.');
+  const result=applyHint(state.cipher,state.guesses,state.seed,()=>randomSeed()/4294967296);
+  if(result.removed.length){mutate(result.guesses);text('status','Hint: cleared '+result.removed.length+' incorrect '+(result.removed.length===1?'letter':'letters')+'. Your correct guesses remain.');}
+  else if(result.added){selected=result.added.cipher;mutate(result.guesses);if(!completed())text('status','Hint: cipher '+result.added.cipher+' means '+result.added.plain+'.');}
  }
  async function claim(){
   if(!owner||!completed()||state.receipt||busy)return;
