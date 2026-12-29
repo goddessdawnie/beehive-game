@@ -129,18 +129,18 @@ try{
 
 
  // Vault spending takes the same owner pet row lock used by care and the
- // shop. Two concurrent five-coin purchases with only five coins cannot both
+ // shop. Two concurrent 50-coin purchases with only 50 coins cannot both
  // succeed. This uses a dedicated disposable owner, never Dawn's ledger.
  const vaultOwner=randomUUID();
  await a.query('insert into auth.users values ($1)',[vaultOwner]);
  await a.query('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values ($1,0,100,now())',[vaultOwner]);
- await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,5,'fixture')",[vaultOwner]);
+ await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,50,'fixture')",[vaultOwner]);
  for(const client of [a,b]){
   await client.query('begin');
   await client.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);
   await client.query('set local role authenticated');
  }
- const buy=(client,id)=>client.query("select public.gem_vault('buy',$1,null) v",[id]).then(r=>r.rows[0].v);
+ const buy=(client,id)=>client.query("select public.gem_vault('buy',$1,null,50) v",[id]).then(r=>r.rows[0].v);
  assert.equal((await buy(a,'vault-001')).charged,true);
  const competing=buy(b,'vault-002').then(value=>({value}),error=>({error}));
  await blocked(observer,b,a);
@@ -150,7 +150,7 @@ try{
  await a.query('begin');await a.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await a.query('set local role authenticated');
  const duplicate=await buy(a,'vault-001');assert.equal(duplicate.charged,false);assert.equal(duplicate.balance,0);
  await a.query('commit');
- assert.deepEqual((await a.query("select coins_delta,reason from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%'",[vaultOwner])).rows,[{coins_delta:-5,reason:'gem_vault_space:vault-001'}]);
+ assert.deepEqual((await a.query("select coins_delta,reason from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_%'",[vaultOwner])).rows,[{coins_delta:-50,reason:'gem_vault_space:vault-001'}]);
  console.log('PASS Gem Vault concurrent spending, insufficient balance, and replay without double charge');
  // A duplicated generation request must return one immutable server seed.
  // Registration retries are likewise safe even after a lost response.
@@ -177,13 +177,13 @@ try{
  const bonusId='draw-'+randomUUID(),bonus=findCandidate(2473196986,'Nefarious');
  assert.ok(bonus);
  await a.query('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[bonusId,vaultOwner,'Nefarious',2473196986,bonus.attempt,JSON.stringify(bonus.board)]);
- await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,9,'fixture')",[vaultOwner]);
+ await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,99,'fixture')",[vaultOwner]);
  await a.query('begin');await a.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await a.query('set local role authenticated');
- assert.equal((await buy(a,bonusId)).balance,5);await a.query('commit');
+ assert.equal((await buy(a,bonusId)).balance,50);await a.query('commit');
  for(const client of [a,b]){
   await client.query('begin');await client.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await client.query('set local role authenticated');
  }
- const buySecond=client=>client.query("select public.gem_vault('buy2',$1,null) v",[bonusId]).then(r=>r.rows[0].v);
+ const buySecond=client=>client.query("select public.gem_vault('buy2',$1,null,50) v",[bonusId]).then(r=>r.rows[0].v);
  const secondReceipt=await buySecond(a);assert.equal(secondReceipt.charged,true);assert.equal(secondReceipt.balance,0);
  const secondRetry=buySecond(b);await blocked(observer,b,a);await a.query('commit');
  const retried=await secondRetry;assert.equal(retried.charged,false);assert.equal(retried.balance,0);assert.deepEqual(retried.second_boosted,[bonusId]);await b.query('commit');

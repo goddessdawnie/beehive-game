@@ -24,8 +24,12 @@ message, task actions, creative generation and bonus remain unchanged.
   before the owner pet row/game receipt lock. Recheck whether the benefit was
   already granted; if so return the existing receipt, never charge again.
   For task redemption call `bee.play_task_redeem(owner, game, instance, slot)`;
-  for the coin alternative call `bee.play_spend_coins(owner, cost, reason)` with
-  server-defined price/reason. Record the game benefit in **the same transaction**.
+  for the coin alternative return the current server-defined price in game status,
+  display it in the confirmation, and require that quote on a purchase. Use
+  `bee.play_spend_coins(owner, cost, reason, expected_cost)` (private, validated
+  against the real server price). A stale quote must reject without a debit;
+  never trust a client-chosen cost. An existing entitlement retry still returns
+  the receipt without a second charge. Record the game benefit in **the same transaction**.
   If the entitlement cannot be granted the completion/debit rolls back as well.
   The coin helper locks the shared pet row before checking the real ledger balance;
   it does not itself know game receipt identity or make a debit idempotent.
