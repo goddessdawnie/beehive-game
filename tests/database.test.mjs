@@ -535,7 +535,7 @@ test('Vault task offers are owner-bound, stable, location-filtered, and unlock t
   assert.deepEqual(offers.map(o=>o.title).sort(),['Brush teeth','Wash dishes']);
   assert.deepEqual((await issue('Williamsburg')).task_offers,offers,'retry cannot reroll or switch property');
   assert.deepEqual((await call('status')).task_offers,offers);
-  await assert.rejects(q('select * from bee.gem_vault_task_offers'),/permission denied/);
+  await assert.rejects(q('select * from bee.play_task_offers'),/permission denied/);
   await assert.rejects(call('task2'),/requires Diabolical or Nefarious and the first purchase/);
   await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
   assert.deepEqual((await call('status')).task_offers,[]);

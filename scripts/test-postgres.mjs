@@ -211,9 +211,27 @@ try{
  await a.query('begin');await a.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await a.query('set local role authenticated');
  await assert.rejects(taskUnlock(a,taskVaults[1]),/no longer available/);await a.query('rollback');
  assert.equal((await a.query("select count(*)::int n from public.reward_ledger where task_id=$1",[taskId])).rows[0].n,1);
- assert.equal((await a.query("select count(*)::int n from bee.gem_vault_task_offers where completed_task_id=$1",[taskId])).rows[0].n,1);
+ assert.equal((await a.query("select count(*)::int n from bee.play_task_offers where completed_task_id=$1",[taskId])).rows[0].n,1);
  await a.query("select set_config('request.jwt.claim.sub','',false)");
  console.log('PASS task-funded vault retry and cross-vault reuse are exactly once');
+ // Different game adapters (not just different vault IDs) use one completion
+ // receipt namespace. Race two distinct benefits for the same task.
+ const sharedTask=(await a.query("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,'Shared exchange fixture','medium',5) returning id",[vaultOwner])).rows[0].id;
+ const instance=randomUUID();
+ for(const game of ['fixture-game-one','fixture-game-two']){
+  const offers=(await a.query("select bee.play_task_reserve($1,$2,$3,'Florence',1) v",[vaultOwner,game,instance])).rows[0].v;
+  assert.deepEqual(offers,[{slot:1,title:'Shared exchange fixture',difficulty:'medium'}]);
+ }
+ await a.query('begin');await b.query('begin');
+ const redeemShared=(client,game)=>client.query('select bee.play_task_redeem($1,$2,$3,1) v',[vaultOwner,game,instance]).then(r=>r.rows[0].v);
+ assert.equal(await redeemShared(a,'fixture-game-one'),sharedTask);
+ const competingTask=redeemShared(b,'fixture-game-two').then(value=>({value}),error=>({error}));
+ await blocked(observer,b,a);await a.query('commit');
+ assert.match((await competingTask).error?.message||'',/no longer available/);await b.query('rollback');
+ assert.equal((await a.query("select count(*)::int n from bee.play_task_offers where completed_task_id=$1",[sharedTask])).rows[0].n,1);
+ assert.equal((await a.query("select count(*)::int n from public.reward_ledger where task_id=$1",[sharedTask])).rows[0].n,1);
+ console.log('PASS shared task exchange across independent game namespaces, concurrent redemption');
+
 
 
 

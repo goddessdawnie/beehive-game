@@ -113,8 +113,8 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .vault-status {font-size:.86rem;min-height:2.5em;margin:9px 0 3px;text-align:center}
 .vault-toolbar {display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
 .vault-toolbar button {padding:8px 6px;margin:0;min-height:43px;flex:1;font-size:.86rem}
-#vault-confirm {margin:9px 0;padding:10px;border:1px solid #b68a38;border-radius:9px}
-#vault-confirm p {margin:0 0 5px;font-size:.9rem}
+.play-task-confirm {margin:9px 0;padding:10px;border:1px solid #b68a38;border-radius:9px}
+.play-task-confirm p {margin:0 0 5px;font-size:.9rem}
 .vault-reward {font-weight:650;margin:12px 0 5px;text-align:center}
 #vault-next {width:100%;margin:4px 0;min-height:45px;font-weight:700}
 #vault-save {font-size:.8rem;margin:6px 0 0}
@@ -175,11 +175,13 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .vault-gem[data-concealed="true"]{clip-path:polygon(15% 0,85% 0,100% 15%,100% 85%,85% 100%,15% 100%,0 85%,0 15%);background:linear-gradient(145deg,#626175,#343345 52%,#272334);filter:drop-shadow(0 2px 1px #0008)}
 .vault-gem[data-concealed="true"]::after{content:'?';display:grid;place-items:center;inset:0;clip-path:none;background:none;box-shadow:none;color:#f2e8d8;font-weight:700;font-size:clamp(.9rem,4vw,1.25rem);line-height:1}
 
-/* One shared location preference and one visible chore alternative. */
+/* Shared Play location, task offer and coin/task confirmation. */
+.play-task-exchange {display:contents}
+.play-task-confirm[hidden] {display:none}
 .play-task-location {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
 .play-task-location select {flex:1;min-width:120px}
 .play-task-location small {flex-basis:100%;font-size:.8rem}
-.vault-task-offer {display:flex;flex-direction:column;gap:5px;border:1px solid #b68a3875;border-radius:10px;padding:10px;margin-top:10px}
-.vault-task-offer[hidden] {display:none}
-.vault-task-offer strong {overflow-wrap:anywhere}
-.vault-task-offer button {min-height:43px;margin:3px 0 0}
+.play-task-offer {display:flex;flex-direction:column;gap:5px;border:1px solid #b68a3875;border-radius:10px;padding:10px;margin-top:10px}
+.play-task-offer[hidden] {display:none}
+.play-task-offer strong {overflow-wrap:anywhere}
+.play-task-offer button {min-height:43px;margin:3px 0 0}
