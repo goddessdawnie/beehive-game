@@ -164,3 +164,13 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 }
 :root[data-theme="dark"] button.crypto-letter:not(.chamber-tap):not(.hive-logo){background:#352b3e;color:#f5ecdf;border-color:#887794}
 :root[data-theme="dark"] button.crypto-letter[data-selected=true]:not(.chamber-tap):not(.hive-logo){background:#edbd55;color:#30220c;border-color:#edbd55}
+
+
+/* Large vaults retain comfortable touch targets. Six across when width
+   permits, five on narrow devices; the final row centers naturally. */
+@media(min-width:390px){#vault-board[data-large="true"] .vault-compartment{flex-basis:calc((100% - 45px)/6)}}
+.vault-gem[data-shape="square"]{clip-path:polygon(15% 0,85% 0,100% 15%,100% 85%,85% 100%,15% 100%,0 85%,0 15%)}
+.vault-gem[data-shape="drop"]{clip-path:polygon(50% 0,78% 31%,96% 61%,87% 85%,65% 100%,35% 100%,13% 85%,4% 61%,22% 31%)}
+.vault-gem[data-shape="shield"]{clip-path:polygon(15% 0,85% 0,100% 25%,87% 70%,50% 100%,13% 70%,0 25%)}
+.vault-gem[data-concealed="true"]{clip-path:polygon(15% 0,85% 0,100% 15%,100% 85%,85% 100%,15% 100%,0 85%,0 15%);background:linear-gradient(145deg,#626175,#343345 52%,#272334);filter:drop-shadow(0 2px 1px #0008)}
+.vault-gem[data-concealed="true"]::after{content:'?';display:grid;place-items:center;inset:0;clip-path:none;background:none;box-shadow:none;color:#f2e8d8;font-weight:700;font-size:clamp(.9rem,4vw,1.25rem);line-height:1}

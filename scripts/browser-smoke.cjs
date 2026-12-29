@@ -60,7 +60,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw'){
  const draws=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}'),id='draw-'+args.p_id;
  let row=draws[id];
- if(!row){row={id,grade:args.p_grade,seed: (987654321+Object.keys(draws).length*54321)>>>0,board:null,attempt:null};draws[id]=row;}
+ if(!row){row={id,grade:args.p_grade,seed: window.vaultMockSeed??((987654321+Object.keys(draws).length*54321)>>>0),board:null,attempt:null,veil:window.vaultMockVeil??0};draws[id]=row;}
  if(row.attempt===null&&args.p_attempt!==null){
   const generator=await import(location.origin+'/js/gem-vault-generator.js');
   row.attempt=args.p_attempt;row.board=generator.candidate(row.seed,row.grade,row.attempt);row.proof=args.p_moves;
@@ -80,12 +80,12 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   saved.boosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
  }
  if(action==='buy2'&&!saved.secondBoosted.includes(id)){
-  if(grade!=='Diabolical'||!saved.boosted.includes(id)||balance()<5)return {data:null,error:{message:'Cannot add second space'}};
+  if(!['Diabolical','Nefarious'].includes(grade)||!saved.boosted.includes(id)||balance()<5)return {data:null,error:{message:'Cannot add second space'}};
   saved.secondBoosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
  }
  if(action==='claim'&&!saved.won.includes(id)){
   if(window.vaultFailNextClaim){window.vaultFailNextClaim=false;return {data:null,error:{message:'offline'}};}
-  const reward=saved.boosted.includes(id)?1:grade==='Fiendish'?2:grade==='Diabolical'?5:1;
+  const reward=saved.boosted.includes(id)?1:grade==='Fiendish'?2:['Diabolical','Nefarious'].includes(grade)?5:1;
   saved.won.push(id);saved.rewards[id]=reward;awarded=true;window.ledgerRows.push({coins_delta:reward});
  }
  localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
@@ -957,6 +957,37 @@ assert.deepEqual((await vaultState()).runs[lastGenerated.id],[[0,11]]);
 assert.equal(await vaultCells.count(),12);
 await page.locator('#vault-restart').click();assert.equal(await vaultCells.count(),12);
 assert.match(await page.locator('#vault-reward').innerText(),/\+1/);
+// New 12-color vault: server-reserved veil is not a user-selectable setting.
+await page.evaluate(()=>{window.vaultMockVeil=2;window.vaultMockSeed=197576525;});
+await page.locator('#vault-new-grade').selectOption('Nefarious');page.once('dialog',d=>d.accept());
+await page.locator('#vault-new').click();
+await page.waitForFunction(()=>document.querySelector('#vault-level').selectedOptions[0].textContent.includes('Nefarious')&&!document.querySelector('#vault-new').disabled);
+const mystery=(await vaultState()).generated;
+assert.equal(mystery.veil,2);assert.equal(await vaultCells.count(),14);
+const hiddenGems=page.locator('#vault-board .vault-gem[data-concealed="true"]');
+assert.equal(await hiddenGems.count(),36);assert.equal(await page.locator('#vault-board .vault-gem:not([hidden])').count(),48);
+assert.ok(await hiddenGems.evaluateAll(gems=>gems.every(g=>!g.dataset.shape&&!g.style.getPropertyValue('--gem-color'))),'No concealed colors in rendered gem styles');
+assert.match(await vaultCell(0).getAttribute('aria-label'),/unknown gem, unknown gem, unknown gem/);
+assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
+assert.ok(await page.locator('#vault-board').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Large vault fits phone');
+if(viewport.width<500){
+ assert.ok(await vaultCells.first().evaluate(n=>n.getBoundingClientRect().width>=42),'Tap target stays large enough');
+ await page.setViewportSize({width:320,height:viewport.height});
+ assert.ok(await page.locator('#vault-board').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Large vault fits 320px');
+ await page.setViewportSize(viewport);
+}
+if(process.env.BEE_SCREENSHOT_DIR)await page.locator('#play-gem-vault').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'gem-vault-mystery-'+viewport.width+'.png')});
+await vaultMove([0,12]);assert.ok(await hiddenGems.count()<36);
+const revealed=await hiddenGems.count();
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-gem-vault').click();
+await page.waitForFunction(()=>document.querySelector('#vault-level').selectedOptions[0].textContent.includes('Nefarious')&&!document.querySelector('#vault-new').disabled);
+assert.equal(await hiddenGems.count(),revealed);assert.equal((await vaultState()).generated.veil,2);assert.deepEqual((await vaultState()).runs[mystery.id],[[0,12]]);
+await page.locator('#vault-undo').click();assert.equal(await hiddenGems.count(),36);
+await vaultMove([0,12]);await page.locator('#vault-restart').click();assert.equal(await hiddenGems.count(),36);
+const mysteryProof=await page.evaluate(id=>JSON.parse(localStorage.getItem('mock-vault-draws'))[id].proof,mystery.id);
+for(const m of mysteryProof)await vaultMove(m);
+await page.waitForFunction(()=>document.querySelector('#vault-reward').textContent.includes('Reward earned'));
+assert.equal(await hiddenGems.count(),0);assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Gem Vault never uses shared Play claims');
 await page.locator('#back-gem-vault').click();
 // Cipher: deterministic source selection in this mock only, actual tap UI.
