@@ -189,6 +189,32 @@ try{
  const retried=await secondRetry;assert.equal(retried.charged,false);assert.equal(retried.balance,0);assert.deepEqual(retried.second_boosted,[bonusId]);await b.query('commit');
  assert.equal((await a.query("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason=$2",[vaultOwner,'gem_vault_space2:'+bonusId])).rows[0].n,1);
  console.log('PASS concurrent second Nefarious slot purchase is charged exactly once');
+ // Both a retry of the same task slot and an offer of that same existing
+ // task in a different vault are serialized by the ordinary owner lock.
+ const taskId=(await a.query("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,'Task unlock fixture','tiny',2) returning id",[vaultOwner])).rows[0].id;
+ const taskVaults=[randomUUID(),randomUUID()].map(x=>'draw-'+x);
+ for(const id of taskVaults){
+  await a.query('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[id,vaultOwner,'Nefarious',2473196986,bonus.attempt,JSON.stringify(bonus.board)]);
+  await a.query("select set_config('request.jwt.claim.sub',$1,false)",[vaultOwner]);
+  const offer=(await a.query("select public.gem_vault_draw_with_tasks($1,'Nefarious',null,null,'Florence') v",[id.slice(5)])).rows[0].v.task_offers;
+  assert.deepEqual(offer,[{slot:1,title:'Task unlock fixture',difficulty:'tiny'}]);
+ }
+ for(const client of [a,b]){
+  await client.query('begin');
+  await client.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);
+  await client.query('set local role authenticated');
+ }
+ const taskUnlock=(c,id)=>c.query("select public.gem_vault('task1',$1,null) v",[id]).then(r=>r.rows[0].v);
+ const taskFirst=await taskUnlock(a,taskVaults[0]);assert.equal(taskFirst.task_redeemed,true);assert.equal(taskFirst.balance,2);
+ const taskRetry=taskUnlock(b,taskVaults[0]);await blocked(observer,b,a);await a.query('commit');
+ assert.equal((await taskRetry).task_redeemed,false);await b.query('commit');
+ await a.query('begin');await a.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await a.query('set local role authenticated');
+ await assert.rejects(taskUnlock(a,taskVaults[1]),/no longer available/);await a.query('rollback');
+ assert.equal((await a.query("select count(*)::int n from public.reward_ledger where task_id=$1",[taskId])).rows[0].n,1);
+ assert.equal((await a.query("select count(*)::int n from bee.gem_vault_task_offers where completed_task_id=$1",[taskId])).rows[0].n,1);
+ await a.query("select set_config('request.jwt.claim.sub','',false)");
+ console.log('PASS task-funded vault retry and cross-vault reuse are exactly once');
+
 
 
 

@@ -57,13 +57,13 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
- }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw'){
+ }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw_with_tasks'){
  const draws=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}'),id='draw-'+args.p_id;
  let row=draws[id];
  if(!row){row={id,grade:args.p_grade,seed: window.vaultMockSeed??((987654321+Object.keys(draws).length*54321)>>>0),board:null,attempt:null,veil:window.vaultMockVeil??0};draws[id]=row;}
  if(row.attempt===null&&args.p_attempt!==null){
   const generator=await import(location.origin+'/js/gem-vault-generator.js');
-  row.attempt=args.p_attempt;row.board=generator.candidate(row.seed,row.grade,row.attempt);row.proof=args.p_moves;
+  row.attempt=args.p_attempt;row.board=generator.candidate(row.seed,row.grade,row.attempt);row.proof=args.p_moves;row.location=args.p_location;row.task_offers=window.vaultMockTasks?[{slot:1,title:'Brush teeth',difficulty:'tiny'},{slot:2,title:'Wash dishes',difficulty:'medium'}]:[];
  }
  localStorage.setItem('mock-vault-draws',JSON.stringify(draws));
  if(window.vaultFailNextDraw&&row.board){window.vaultFailNextDraw=false;return {data:null,error:{message:'connection dropped after save'}};}
@@ -73,8 +73,9 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  saved.secondBoosted??=[];saved.rewards??={};
  const id=args.p_level_id,action=args.p_action;
  const grade=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.grade??(id>='vault-031'&&id<='vault-038'?'Fiendish':'Other');
- let charged=false,awarded=false;
- const balance=()=>11+Number(localStorage.getItem('mock-vault-test-earned')||0)+(window.vaultBalanceOffset||0)+saved.won.reduce((n,id)=>n+(saved.rewards[id]??1),0)-(saved.boosted.length+saved.secondBoosted.length)*5;
+ let charged=false,awarded=false,task_redeemed=false;
+ saved.taskRedeemed??=[];saved.taskEarned??=0;
+ const balance=()=>11+Number(localStorage.getItem('mock-vault-test-earned')||0)+(window.vaultBalanceOffset||0)+saved.won.reduce((n,id)=>n+(saved.rewards[id]??1),0)-(saved.boosted.length+saved.secondBoosted.length-saved.taskRedeemed.length)*5+saved.taskEarned;
  if(action==='buy'&&!saved.boosted.includes(id)){
   if(balance()<5)return {data:null,error:{message:'Not enough coins'}};
   saved.boosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
@@ -83,13 +84,19 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   if(!['Diabolical','Nefarious'].includes(grade)||!saved.boosted.includes(id)||balance()<5)return {data:null,error:{message:'Cannot add second space'}};
   saved.secondBoosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
  }
+ if((action==='task1'||action==='task2')&&!(action==='task1'?saved.boosted:saved.secondBoosted).includes(id)){
+  const slot=action==='task1'?1:2,offer=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers?.find(o=>o.slot===slot);
+  if(!offer||slot===2&&!saved.boosted.includes(id))return {data:null,error:{message:'Unavailable task'}};
+  (slot===1?saved.boosted:saved.secondBoosted).push(id);saved.taskRedeemed.push(id+':'+slot);
+  const earned=offer.difficulty==='tiny'?2:5;saved.taskEarned+=earned;window.ledgerRows.push({coins_delta:earned});task_redeemed=true;
+ }
  if(action==='claim'&&!saved.won.includes(id)){
   if(window.vaultFailNextClaim){window.vaultFailNextClaim=false;return {data:null,error:{message:'offline'}};}
   const reward=saved.boosted.includes(id)?1:grade==='Fiendish'?2:['Diabolical','Nefarious'].includes(grade)?5:1;
   saved.won.push(id);saved.rewards[id]=reward;awarded=true;window.ledgerRows.push({coins_delta:reward});
  }
  localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
- return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),charged,awarded},error:null};
+ return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),charged,awarded,task_redeemed,task_offers:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers??[]},error:null};
 }if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
@@ -989,6 +996,38 @@ for(const m of mysteryProof)await vaultMove(m);
 await page.waitForFunction(()=>document.querySelector('#vault-reward').textContent.includes('Reward earned'));
 assert.equal(await hiddenGems.count(),0);assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Gem Vault never uses shared Play claims');
+await page.locator('#back-gem-vault').click();
+// A task option is visible from generation, survives restart/reload, and
+// can grant both compartments without spending the shared coins.
+assert.equal(await page.locator('#play-task-location').inputValue(),'Florence');
+await page.locator('#play-task-location').selectOption('Williamsburg');
+await page.locator('#open-gem-vault').click();
+await page.evaluate(()=>{window.vaultMockTasks=true;window.vaultMockSeed=197576525;});
+await page.locator('#vault-new').click();
+await page.waitForFunction(()=>!document.querySelector('#vault-task-offer').hidden&&!document.querySelector('#vault-task-unlock').disabled);
+const taskVault=(await vaultState()).generated;
+assert.equal(await page.evaluate(id=>JSON.parse(localStorage.getItem('mock-vault-draws'))[id].location,taskVault.id),'Williamsburg');
+assert.equal(await page.locator('#vault-task-title').innerText(),'Brush teeth');
+assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
+await vaultMove([0,12]);await page.locator('#vault-restart').click();
+assert.equal(await page.locator('#vault-task-title').innerText(),'Brush teeth');
+await page.locator('#vault-task-unlock').click();assert.match(await page.locator('#vault-confirm-text').innerText(),/Brush teeth/);
+await page.locator('#vault-confirm-cancel').click();assert.equal(await vaultCells.count(),14);
+const beforeTask=Number((await page.locator('#vault-balance').innerText()).split(' ')[0]);
+await page.locator('#vault-task-unlock').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-task-title').textContent==='Wash dishes'&&!document.querySelector('#vault-task-unlock').disabled);
+assert.equal(await vaultCells.count(),15);assert.match(await page.locator('#vault-reward').innerText(),/\+1/);
+assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+2);
+if(process.env.BEE_SCREENSHOT_DIR)await page.locator('#play-gem-vault').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'gem-vault-task-offer-'+viewport.width+'.png')});
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();
+assert.equal(await page.locator('#play-task-location').inputValue(),'Williamsburg');
+await page.locator('#play-task-location').selectOption('Florence');await page.locator('#open-gem-vault').click();
+await page.waitForFunction(()=>!document.querySelector('#vault-task-unlock').disabled);
+assert.equal(await page.locator('#vault-task-title').innerText(),'Wash dishes');
+await page.locator('#vault-task-unlock').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-task-offer').hidden&&document.querySelector('#vault-board').children.length===16);
+assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+7);
+assert.equal(await page.locator('#vault-boost').isDisabled(),true);
 await page.locator('#back-gem-vault').click();
 // Cipher: deterministic source selection in this mock only, actual tap UI.
 const cryptoSeed=async(category)=>page.evaluate(async category=>{
