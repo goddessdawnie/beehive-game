@@ -59,5 +59,7 @@ test('existing scene catalog remains a separate layout-preview registry, not an 
  assert.ok(catalog.assets.some(a=>a.id==='scale_oil_vial'&&a.renderer==='existing'));
  assert.ok(catalog.assets.some(a=>a.id==='jewel_svg'&&a.renderer==='preview_image'));
  assert.deepEqual(tier.tiers.map(t=>t.min),[1,5,13,26]);
- assert.equal(catalog.assets.some(a=>a.renderer==='inventory_image'),false,'No new shop gift is registered in this rollout');
+ const seal=catalog.assets.find(a=>a.treasure==='royal_seal');
+ assert.deepEqual(seal,{id:'royal_seal',label:'Royal Seal of House Vexmoor',slots:['inventory_item'],renderer:'inventory_image',treasure:'royal_seal',source:'assets/room/shelf/royal-seal.svg',fit:'contain'});
+ assert.ok(!('owned' in seal)&&!('price' in seal),'Artwork registration cannot grant or sell a treasure');
 });

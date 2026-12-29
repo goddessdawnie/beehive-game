@@ -142,6 +142,17 @@
       "treasure": "scale_oil",
       "source": "assets/room/shelf/scale-oil-vial.svg",
       "fit": "contain"
+    },
+    {
+      "id": "royal_seal",
+      "label": "Royal Seal of House Vexmoor",
+      "slots": [
+        "inventory_item"
+      ],
+      "renderer": "inventory_image",
+      "treasure": "royal_seal",
+      "source": "assets/room/shelf/royal-seal.svg",
+      "fit": "contain"
     }
   ]
 }
