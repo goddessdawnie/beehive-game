@@ -1325,10 +1325,14 @@ for(const [qty,tier] of countsToCheck){
 // New approved art uses catalog-only inventory registration and an existing movable keyed slot.
 // It cannot create an owned item: the mock returns an explicit inventory row first.
 await page.evaluate(()=>window.inventoryRows=[
- {item_id:'fixture-owned-id',quantity:2,item:{name:'Fixture Vial',slug:'fixture_vial'}}
+ {item_id:'fixture-owned-id',quantity:2,item:{name:'Fixture Vial',slug:'fixture_vial'}},
+ {item_id:'fixture-seal-id',quantity:1,item:{name:'Royal Seal of House Vexmoor',slug:'royal_seal'}}
 ]);
 await page.locator('#refresh').click();
 await page.locator('#treasure-item-fixture-owned-id.illustrated').waitFor();
+await page.locator('#treasure-item-fixture-seal-id.illustrated').waitFor();
+assert.match(await page.locator('#treasure-item-fixture-seal-id').evaluate(n=>getComputedStyle(n).backgroundImage),/royal-seal\.svg/);
+assert.equal(await page.locator('#layout-slot option[value="item:fixture-seal-id"]').count(),1,'Seal has its own movable slot');
 assert.match(await page.locator('#treasure-item-fixture-owned-id').evaluate(n=>getComputedStyle(n).backgroundImage),/scale-oil-vial\.svg/);
 assert.equal(await page.locator('#treasure-item-fixture-owned-id').getAttribute('aria-label'),'Fixture Vial quantity 2');
 assert.equal(await page.locator('#layout-slot option[value="item:fixture-owned-id"]').count(),1,'Fixture has an independent movable slot');
@@ -1345,6 +1349,7 @@ for(const [qty,tier] of [[1,'single'],[5,'pile'],[13,'mound'],[26,'chest']]){
 await page.evaluate(()=>window.inventoryRows=[]);
 await page.locator('#refresh').click();
 assert.equal(await page.locator('#treasure-item-fixture-owned-id').count(),0,'Unowned artwork is not left in the room');
+assert.equal(await page.locator('#treasure-item-fixture-seal-id').count(),0,'Unowned royal seal is not left in the room');
 assert.equal(await page.locator('#treasure-item-fixture-repeat-id').count(),0,'Unowned tiers do not linger');
 assert.equal(await page.locator('#layout-slot option[value="item:fixture-owned-id"]').count(),0,'Removed inventory drops only its dynamic slot');
 assert.equal(await page.locator('#coins').textContent(),originalBalance,'No purchased item, coins or reward accounting changed');

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" role="img" aria-label="Royal Seal of House Vexmoor">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0ad"/><stop offset=".28" stop-color="#e2b75f"/><stop offset=".62" stop-color="#96632f"/><stop offset=".84" stop-color="#f5d486"/><stop offset="1" stop-color="#674321"/></linearGradient>
+    <radialGradient id="plum" cx=".35" cy=".25"><stop stop-color="#64425e"/><stop offset=".65" stop-color="#3d243f"/><stop offset="1" stop-color="#241427"/></radialGradient>
+    <linearGradient id="engraving" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff2be"/><stop offset=".55" stop-color="#deb16a"/><stop offset="1" stop-color="#b57d3d"/></linearGradient>
+  </defs>
+  <ellipse cx="123" cy="142" rx="91" ry="10" fill="#160d18" opacity=".34"/>
+  <!-- Signet ring shank, behind the raised face. -->
+  <ellipse cx="145" cy="88" rx="72" ry="51" transform="rotate(-14 145 88)" fill="none" stroke="#422713" stroke-width="22"/>
+  <ellipse cx="145" cy="86" rx="72" ry="51" transform="rotate(-14 145 86)" fill="none" stroke="url(#gold)" stroke-width="17"/>
+  <path d="M173 37 Q213 43 216 75" fill="none" stroke="#ffedb0" stroke-width="2.5" stroke-linecap="round"/>
+  <ellipse cx="95" cy="86" rx="64" ry="54" fill="#412815" stroke="#2d1a13" stroke-width="3"/>
+  <ellipse cx="95" cy="79" rx="64" ry="55" fill="url(#gold)" stroke="#6d4626" stroke-width="2"/>
+  <ellipse cx="95" cy="79" rx="54" ry="46" fill="url(#plum)" stroke="#ffe3a1" stroke-width="2"/>
+  <ellipse cx="95" cy="79" rx="48" ry="40" fill="none" stroke="#bc8c54" stroke-width="1.3"/>
+  <g fill="#f4cd83"><path d="M95 34l3 4-3 4-3-4zM95 116l3 4-3 4-3-4zM43 79l4-3 4 3-4 3zM139 79l4-3 4 3-4 3z"/></g>
+  <!-- Engraved rampant dragon, wing and curling tail in one crest. -->
+  <path d="M66 98 Q58 89 67 82 Q78 76 83 89 Q87 101 102 98 Q111 95 106 88 L91 74 L71 78 L77 70 L61 61 L82 62 L86 48 L94 63 L111 48 L110 64 L124 60 L115 72 Q126 84 120 96 Q113 107 97 108 Q84 108 77 98 Q70 92 66 98 Z" fill="url(#engraving)" stroke="#51351e" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M89 72 Q95 63 104 66 L110 58 L114 67 L124 67 L130 73 L121 79 L113 77 L108 85 L100 79 Z" fill="url(#engraving)" stroke="#51351e" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M111 72l4-1" stroke="#3c203c" stroke-width="2" stroke-linecap="round"/>
+  <path d="M120 79l3 3 3-3M92 84l-8 10 7 1M108 88l5 6 6-1" fill="none" stroke="#50331f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48 48 Q86 16 126 37" fill="none" stroke="#fff3c0" stroke-width="2" opacity=".7" stroke-linecap="round"/>
+</svg>
