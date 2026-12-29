@@ -174,9 +174,9 @@ try{
  console.log('PASS concurrent generated seed reservation, registration and verified reward');
  // Two identical second-slot requests must serialize and charge only once,
  // even with an insufficient balance for a third purchase.
- const bonusId='draw-'+randomUUID(),bonus=findCandidate(2473196986,'Diabolical');
+ const bonusId='draw-'+randomUUID(),bonus=findCandidate(2473196986,'Nefarious');
  assert.ok(bonus);
- await a.query('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[bonusId,vaultOwner,'Diabolical',2473196986,bonus.attempt,JSON.stringify(bonus.board)]);
+ await a.query('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[bonusId,vaultOwner,'Nefarious',2473196986,bonus.attempt,JSON.stringify(bonus.board)]);
  await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,9,'fixture')",[vaultOwner]);
  await a.query('begin');await a.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);await a.query('set local role authenticated');
  assert.equal((await buy(a,bonusId)).balance,5);await a.query('commit');
@@ -188,7 +188,7 @@ try{
  const secondRetry=buySecond(b);await blocked(observer,b,a);await a.query('commit');
  const retried=await secondRetry;assert.equal(retried.charged,false);assert.equal(retried.balance,0);assert.deepEqual(retried.second_boosted,[bonusId]);await b.query('commit');
  assert.equal((await a.query("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason=$2",[vaultOwner,'gem_vault_space2:'+bonusId])).rows[0].n,1);
- console.log('PASS concurrent second Diabolical slot purchase is charged exactly once');
+ console.log('PASS concurrent second Nefarious slot purchase is charged exactly once');
 
 
 

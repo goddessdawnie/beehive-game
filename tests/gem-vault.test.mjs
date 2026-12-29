@@ -48,9 +48,9 @@ test('seeded generation produces varied verified boards in every tier and preser
   const counts=new Map();for(const c of result.board.flat())counts.set(c,(counts.get(c)||0)+1);
   assert.ok([...counts.values()].every(n=>n===4));assert.ok([...counts.keys()].every(c=>GEMS[c]));
   assert.equal(result.board.filter(s=>!s.length).length,['Fiendish','Diabolical'].includes(grade)?1:2);
-  assert.equal(counts.size,grade==='Gentle'?4:grade==='Classic'?5:grade==='Diabolical'?9:6+seed%3);
+  assert.equal(counts.size,grade==='Gentle'?4:grade==='Classic'?5:grade==='Diabolical'?9:grade==='Nefarious'?10+seed%3:6+seed%3);
   assert.ok(!signatures.includes(result.signature));signatures.push(result.signature);
-  const perm=result.board.map(s=>s.map(c=>(c+4)%9)).reverse();assert.equal(fingerprint(perm),result.signature);
+  const perm=result.board.map(s=>s.map(c=>(c+4)%12)).reverse();assert.equal(fingerprint(perm),result.signature);
  }
  assert.equal(candidate(0,'Tricky',4096),null);
  const a=findCandidate(555,'Tricky'),b=await generateCandidate(555,'Tricky',[a.signature]);assert.notEqual(a.signature,b.signature,'Recent equivalent layout skipped');
@@ -72,4 +72,45 @@ test('difficulty rewards and a second paid compartment preserve the verified fre
  assert.equal(replay(level,moves,2).length,12);
  const aided=replay(level,moves,2),rest=solveCandidate(aided);
  assert.ok(rest);assert.ok(solved(replay(level,[...moves,...rest],2)));
+});
+
+
+test('Nefarious supports ten, eleven and twelve distinct colors with two empty compartments',async()=>{
+ const {findCandidate}=await import('../js/gem-vault-generator.js');
+ const {boardKey,winCoins,maxExtraSlots}=await import('../js/gem-vault.js');
+ assert.notEqual(boardKey([[1,11],[]]),boardKey([[11,1],[]]),'two-digit color IDs cannot collide');
+ for(let i=0;i<36;i++){
+  const seed=(123456+i*197453069)>>>0,level=findCandidate(seed,'Nefarious');
+  assert.ok(level);assert.equal(level.board.length,12+seed%3);assert.ok(level.proof.length>=30);
+  assert.ok(solved(replay(level,level.proof)));
+ }
+ assert.equal(winCoins('Nefarious'),5);assert.equal(winCoins('Nefarious',2),1);assert.equal(maxExtraSlots('Nefarious'),2);
+});
+test('clear, partial and full veil are deterministic; moves reveal gems without changing the proof',async()=>{
+ const {initialVisibility,replayVisible}=await import('../js/gem-vault.js');
+ const {findCandidate}=await import('../js/gem-vault-generator.js');
+ const sample={board:[[2,1,1,1],[1,3,0,2],[]],seed:3,attempt:1,veil:2};
+ assert.deepEqual(initialVisibility(sample),[[false,false,false,true],[false,false,false,true],[]]);
+ const after=replayVisible(sample,[[0,2]]);
+ assert.deepEqual(after.board,[[2],[1,3,0,2],[1,1,1]]);
+ assert.deepEqual(after.visible,[[true],[false,false,false,true],[true,true,true]]);
+ assert.deepEqual(replayVisible(sample,[]).visible,initialVisibility(sample),'Undo/restart derives original concealment');
+ for(const grade of ['Tricky','Fiendish','Diabolical','Nefarious']){
+  const seed=197576525,result=findCandidate(seed,grade);
+  for(const veil of [0,1,2]){
+   const level={...result,seed,veil},mask=initialVisibility(level);
+   const buried=mask.flatMap(s=>s.slice(0,-1));
+   assert.ok(mask.filter(s=>s.length).every(s=>s.at(-1)));
+   if(veil===0)assert.ok(buried.every(Boolean));
+   if(veil===1){assert.ok(buried.some(Boolean));assert.ok(buried.some(v=>!v));}
+   if(veil===2)assert.ok(buried.every(v=>!v));
+   for(let n=0;n<=result.proof.length;n++){
+    const moves=result.proof.slice(0,n),state=replayVisible(level,moves);
+    assert.deepEqual(state.board,replay(level,moves));
+    assert.ok(state.visible.every((v,i)=>v.length===state.board[i].length&&(!v.length||v.at(-1))));
+    assert.deepEqual(replayVisible(JSON.parse(JSON.stringify(level)),moves),state);
+    if(n===result.proof.length){assert.ok(solved(state.board));assert.ok(state.visible.flat().every(Boolean));}
+   }
+  }
+ }
 });

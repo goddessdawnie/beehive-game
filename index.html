@@ -39,9 +39,9 @@ try{if(localStorage.getItem('beehive-theme')==='dark')document.documentElement.d
   <div class="vault-top"><button type="button" id="back-gem-vault">← Games</button><strong id="vault-balance" class="vault-balance"></strong></div>
   <h2>💎 Kae’s Gem Vault</h2>
   <div class="vault-level-row"><label for="vault-level">Vault</label><select id="vault-level"></select></div>
-  <div class="vault-new-row"><select id="vault-new-grade" aria-label="New vault difficulty"><option>Tricky</option><option>Fiendish</option><option>Diabolical</option><option>Classic</option><option>Gentle</option></select><button type="button" id="vault-new">New vault</button></div>
+  <div class="vault-new-row"><select id="vault-new-grade" aria-label="New vault difficulty"><option>Tricky</option><option>Fiendish</option><option>Diabolical</option><option>Nefarious</option><option>Classic</option><option>Gentle</option></select><button type="button" id="vault-new">New vault</button></div>
   <div class="vault-progress-row"><strong id="vault-progress" role="status"></strong><progress id="vault-meter" aria-label="Completed matching sets" value="0" max="4"></progress></div>
-  <p class="vault-instructions">Tap a stack, then a matching or empty compartment. Matching gems move together; complete sets lock.</p>
+  <p id="vault-instructions" class="vault-instructions">Tap a stack, then a matching or empty compartment. Matching gems move together; complete sets lock.</p>
   <div id="vault-board" role="group" aria-label="Gem sorting compartments"></div>
   <p id="vault-status" class="vault-status" role="status" aria-live="polite"></p>
   <div class="vault-toolbar"><button type="button" id="vault-undo">↶ Undo</button><button type="button" id="vault-restart">Restart</button><button type="button" id="vault-boost">Extra space · 5 🪙</button></div>

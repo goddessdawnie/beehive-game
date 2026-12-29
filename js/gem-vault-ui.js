@@ -1,5 +1,5 @@
 import {levels} from './gem-vault-levels.js';
-import {GEMS,CAPACITY,completed,solved,replay,transfer,hasMoves,maxExtraSlots,winCoins} from './gem-vault.js';
+import {GEMS,CAPACITY,completed,solved,replay,replayVisible,transfer,hasMoves,maxExtraSlots,winCoins} from './gem-vault.js';
 import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-generator.js';
 
 export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
@@ -11,7 +11,7 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
  const lookup=(id,s=state)=>originals.get(id)||(s?.generated?.id===id?s.generated:null);
  const drawId=id=>typeof id==='string'&&/^draw-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
  function validGenerated(g){
-  if(!g||!drawId(g.id)||!GRADES.includes(g.grade))return false;
+  if(!g||!drawId(g.id)||!GRADES.includes(g.grade)||![0,1,2].includes(g.veil??0))return false;
   const b=candidate(g.seed,g.grade,g.attempt);return b&&!b.some(completed)&&JSON.stringify(b)===JSON.stringify(g.board);
  }
  levels.forEach((level,index)=>{
@@ -36,7 +36,7 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
    s.drawGrade=GRADES.includes(raw.drawGrade)?raw.drawGrade:'Tricky';
    s.draft=raw.draft&&drawId('draw-'+raw.draft.id)&&GRADES.includes(raw.draft.grade)?raw.draft:null;
    s.won=ids(raw.won,s);s.boosted=ids(raw.boosted,s);
-   s.secondBoosted=ids(raw.secondBoosted,s).filter(id=>s.boosted.includes(id)&&lookup(id,s).grade==='Diabolical');
+   s.secondBoosted=ids(raw.secondBoosted,s).filter(id=>s.boosted.includes(id)&&maxExtraSlots(lookup(id,s).grade)===2);
    for(const id of s.won){const reward=raw.rewards?.[id];s.rewards[id]=[1,2,5].includes(reward)?reward:1;}
    for(const [id,moves] of Object.entries(raw.runs??{})){
     if(lookup(id,s)&&replay(lookup(id,s),moves,slotCount(id,s)))s.runs[id]=moves;
@@ -76,29 +76,34 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
   });
   grid.replaceChildren(...nodes.map(n=>n.button));
  }
- function setGem(gem,color){
-  const g=GEMS[color];gem.hidden=!g;
-  if(!g)return;
+ function setGem(gem,color,concealed=false){
+  const g=GEMS[color];gem.hidden=!g;gem.dataset.concealed=String(concealed&&!!g);
+  if(!g||concealed){
+   delete gem.dataset.shape;
+   for(const property of ['--gem-color','--gem-shade','--gem-light'])gem.style.removeProperty(property);
+   return;
+  }
   gem.dataset.shape=g.shape;gem.style.setProperty('--gem-color',g.hex);gem.style.setProperty('--gem-shade',g.shade);gem.style.setProperty('--gem-light',g.light);
  }
  function paint(){
   if(!state)return;
-  const b=board(),current=level(),finished=solved(b),extra=slotCount(current.id),maxExtra=maxExtraSlots(current.grade),won=state.won.includes(current.id);
-  grid.dataset.wide=String(b.length>=9);
+  const current=level(),{board:b,visible}=replayVisible(current,run(),slotCount(current.id)),finished=solved(b),extra=slotCount(current.id),maxExtra=maxExtraSlots(current.grade),won=state.won.includes(current.id);
+  grid.dataset.wide=String(b.length>=9);grid.dataset.large=String(b.length>=12);
   ensureNodes(b.length);
   if(selected>=b.length||selected>=0&&(!b[selected].length||completed(b[selected])))selected=-1;
   b.forEach((stack,index)=>{
    const {button,top,slots}=nodes[index],done=completed(stack),active=selected===index,legal=selected>=0&&!!transfer(b,selected,index);
    button.dataset.complete=String(done);button.dataset.selected=String(active);button.dataset.destination=String(legal);
    button.dataset.extra=String(index>=current.board.length);button.setAttribute('aria-pressed',String(active));
-   button.setAttribute('aria-label','Compartment '+(index+1)+(done?', complete':stack.length?', bottom to top '+stack.map(c=>GEMS[c].name).join(', '):', empty')+(legal?', matching destination':''));
+   button.setAttribute('aria-label','Compartment '+(index+1)+(done?', complete':stack.length?', bottom to top '+stack.map((c,i)=>visible[index][i]?GEMS[c].name:'unknown gem').join(', '):', empty')+(legal?', matching destination':''));
    top.textContent=done?'✓':index>=current.board.length?'＋':'';
-   let run=1;while(run<stack.length&&stack[stack.length-1-run]===stack.at(-1))run++;
+   let run=1;while(run<stack.length&&visible[index][stack.length-1-run]&&stack[stack.length-1-run]===stack.at(-1))run++;
    slots.forEach(({cell,gem},slot)=>{
-    setGem(gem,stack[slot]);cell.dataset.exposed=String(active&&slot>=stack.length-run&&slot<stack.length);
+    setGem(gem,stack[slot],!visible[index][slot]);cell.dataset.exposed=String(active&&!!visible[index][slot]&&slot>=stack.length-run&&slot<stack.length);
    });
   });
   const n=b.filter(completed).length, colors=current.board.filter(stack=>stack.length).length;
+  el('vault-instructions').textContent=current.veil?'Tap a stack, then a matching or empty compartment. Hidden gems reveal as you uncover them; matching gems move together.':'Tap a stack, then a matching or empty compartment. Matching gems move together; complete sets lock.';
   el('vault-progress').textContent=finished?'Vault sorted!':n+' / '+colors+' sets complete';
   el('vault-meter').max=colors;el('vault-meter').value=n;
   const available=allLevels();
@@ -134,7 +139,7 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
   const locations=Array.from({length:result.count},(_,i)=>{
    const src=nodes[from].slots[b[from].length-result.count+i].gem;
    const dst=nodes[to].slots[b[to].length+i].cell;
-   return {clone:src.cloneNode(true),source:src.getBoundingClientRect(),dest:dst.getBoundingClientRect()};
+   const clone=src.cloneNode(true);setGem(clone,result.color);return {clone,source:src.getBoundingClientRect(),dest:dst.getBoundingClientRect()};
   });
   locations.forEach(({clone,source,dest},i)=>{
    clone.classList.add('vault-flight');Object.assign(clone.style,{position:'fixed',left:source.left+'px',top:source.top+'px',width:source.width+'px',height:source.height+'px',zIndex:'2147483646',pointerEvents:'none',margin:'0'});
@@ -185,7 +190,7 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
    const retain=(before,after)=>ids([...after,...(gen&&id!==gen&&before.includes(gen)?[gen]:[])]);
    state.won=retain(state.won,data.won);
    state.boosted=retain(state.boosted,data.boosted);
-   state.secondBoosted=retain(state.secondBoosted,data.second_boosted??[]).filter(id=>state.boosted.includes(id)&&lookup(id).grade==='Diabolical');
+   state.secondBoosted=retain(state.secondBoosted,data.second_boosted??[]).filter(id=>state.boosted.includes(id)&&maxExtraSlots(lookup(id).grade)===2);
    const rewards={};
    for(const wonId of state.won){
     const reward=wonId===gen&&id!==gen?state.rewards[wonId]:data.rewards?.[wonId];
@@ -246,7 +251,7 @@ export function createGemVaultUI({el,request,requestDraw,storage=localStorage}){
    if(data?.id!=='draw-'+draft.id||data.grade!==draft.grade||!validGenerated(data))throw Error('Vault was not verified');
    const old=state.generated?.id;
    if(old){delete state.runs[old];delete state.pending[old];state.won=state.won.filter(id=>id!==old);state.boosted=state.boosted.filter(id=>id!==old);state.secondBoosted=state.secondBoosted.filter(id=>id!==old);delete state.rewards[old];}
-   state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board};
+   state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board,veil:data.veil??0};
    const signature=fingerprint(data.board);
    state.recent=[...state.recent.filter(f=>f!==signature),signature].slice(-20);
    state.draft=null;state.index=levels.length;message='';selected=-1;save();

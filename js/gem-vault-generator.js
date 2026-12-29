@@ -1,15 +1,16 @@
 // Version 1 of a deterministic server-seeded shuffle. Keep the SQL twin in
 // bee.gem_vault_candidate_v1 stable: existing receipts reference these boards.
 import {boardKey,completed,solved,transfer} from './gem-vault.js';
-export const GRADES=['Gentle','Classic','Tricky','Fiendish','Diabolical'];
+export const GRADES=['Gentle','Classic','Tricky','Fiendish','Diabolical','Nefarious'];
 export const MAX_ATTEMPTS=4096;
 const MOD=4294967296;
 export function candidate(seed,grade,attempt){
  if(!Number.isInteger(seed)||seed<0||seed>=MOD||!GRADES.includes(grade)||!Number.isInteger(attempt)||attempt<0||attempt>=MAX_ATTEMPTS)return null;
- const colors=grade==='Gentle'?4:grade==='Classic'?5:grade==='Diabolical'?9:6+seed%3;
+ const large=grade==='Nefarious',palette=large?12:9;
+ const colors=large?10+seed%3:grade==='Gentle'?4:grade==='Classic'?5:grade==='Diabolical'?9:6+seed%3;
  const empty=['Fiendish','Diabolical'].includes(grade)?1:2;
- const copies=grade==='Gentle'?2:4,offset=(seed+attempt)%9;
- const tokens=Array.from({length:colors*copies},(_,i)=>(Math.floor(i/copies)+offset)%9);
+ const copies=grade==='Gentle'?2:4,offset=(seed+attempt)%palette;
+ const tokens=Array.from({length:colors*copies},(_,i)=>(Math.floor(i/copies)+offset)%palette);
  let s=(seed+attempt*2654435761)>>>0;
  for(let i=tokens.length-1;i>0;i--){
   s=(Math.imul(s,1664525)+1013904223)>>>0;
@@ -60,7 +61,7 @@ export function solveCandidate(board,limit=4000){
  return dfs(board)?path.slice():null;
 }
 export function findCandidate(seed,grade,recent=[],start=0,end=MAX_ATTEMPTS){
- const min={Gentle:4,Classic:8,Tricky:13,Fiendish:14,Diabolical:15}[grade];
+ const min={Gentle:4,Classic:8,Tricky:13,Fiendish:14,Diabolical:15,Nefarious:30}[grade];
  for(let attempt=start;attempt<Math.min(end,MAX_ATTEMPTS);attempt++){
   const board=candidate(seed,grade,attempt);if(!board||board.some(completed))continue;
   const signature=fingerprint(board);if(recent.includes(signature))continue;
