@@ -28,7 +28,8 @@ test('opted-in routine retention preserves latest occurrences, notes, receipts, 
    weekly4=await insert('Routine weekly',29,{s:weekly,rule:'weekly'});
   await db.query("insert into bee.cryptogram_receipts(owner_id,puzzle_id,answer_hash,coins,action,task_id,bonus) values($1,$2,$3,1,'complete',$4,true)",[owner,randomUUID(),'f'.repeat(64),quest]);
   const vaultTask=await insert('Routine',24);
-  await db.query("insert into bee.gem_vault_task_offers(owner_id,level_id,slot,source,source_id,title,difficulty,completed_task_id) values($1,'vault-001',1,'task',$2,'Routine','tiny',$2)",[owner,vaultTask]);
+  await db.query("insert into bee.play_task_batches(owner_id,game_key,instance_id,location_pref,offer_limit) values($1,'test-game','test-instance','Florence',1)",[owner]);
+  await db.query("insert into bee.play_task_offers(owner_id,game_key,instance_id,slot,source,source_id,title,difficulty,completed_task_id) values($1,'test-game','test-instance',1,'task',$2,'Routine','tiny',$2)",[owner,vaultTask]);
   const lone=randomUUID(),last=await insert('Routine lone',80,{s:lone});
   const policy={[series]:['Routine'],[weekly]:['Routine weekly'],[lone]:['Routine lone'],[foreignSeries]:['Routine']};
   const prune=async dry=>(await db.query('select bee.prune_routine_recurring_history($1,$2,$3) v',[owner,JSON.stringify(policy),dry])).rows[0].v;

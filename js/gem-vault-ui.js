@@ -1,4 +1,5 @@
 import {playTaskLocation} from './play-task-location.js';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js';
 import {levels} from './gem-vault-levels.js';
 import {GEMS,CAPACITY,completed,solved,replay,replayVisible,transfer,hasMoves,maxExtraSlots,winCoins} from './gem-vault.js';
 import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-generator.js';
@@ -10,9 +11,14 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
  const originals=new Map(levels.map(level=>[level.id,level]));
  const allLevels=(s=state)=>s?.generated?[...levels,s.generated]:levels;
  const lookup=(id,s=state)=>originals.get(id)||(s?.generated?.id===id?s.generated:null);
- const taskOffers=list=>Array.isArray(list)?list.filter(o=>o&&[1,2].includes(o.slot)&&typeof o.title==='string'&&o.title.trim()&&['tiny','medium'].includes(o.difficulty)).slice(0,2):[];
+ const taskOffers=list=>playTaskOffers(list,2);
  const offerFor=(current,extra)=>taskOffers(current.task_offers).find(o=>o.slot===extra+1);
  const isTaskAction=action=>action==='task1'||action==='task2';
+ const exchange=createPlayTaskExchangeUI({root:el('vault-exchange'),prefix:'vault',
+  onTask:()=>{if(state){confirmation=slotCount(level().id)?'task2':'task1';paint();}},
+  onCancel:()=>{confirmation=false;paint();},
+  onConfirm:()=>{if(state&&confirmation){const id=level().id;void sync(confirmation,id).then(ok=>{if(ok)void drain();});}}
+ });
  const drawId=id=>typeof id==='string'&&/^draw-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
  function validGenerated(g){
   if(!g||!drawId(g.id)||!GRADES.includes(g.grade)||![0,1,2].includes(g.veil??0))return false;
@@ -61,7 +67,7 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
   if(owner===who)return;
   generation++;owner=who;state=null;selected=-1;nodes=[];serverKnown=false;balance=null;
   busy=false;generating=false;confirmation=false;message='';warning='';opened=false;
-  grid.replaceChildren();el('vault-status').textContent='';el('vault-reward').textContent='';
+  exchange.clear();grid.replaceChildren();el('vault-status').textContent='';el('vault-reward').textContent='';
   el('vault-progress').textContent='';el('vault-balance').textContent='';
   if(!who)return;
   state=restore();
@@ -129,18 +135,14 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
   el('vault-balance').textContent=balance===null?'Coins unavailable':balance+' 🪙 available';
   el('vault-boost').disabled=generating||busy||!serverKnown||extra>=maxExtra||won||finished||balance<5;
   el('vault-boost').textContent=extra>=maxExtra?(maxExtra===2?'2 extra slots unlocked':'Extra space unlocked'):won?'Reward already earned':extra?'2nd extra slot · 5 🪙':'Extra space · 5 🪙';
-  const offer=offerFor(current,extra),offerShown=!!offer&&extra<maxExtra&&!won&&!finished;
-  el('vault-task-offer').hidden=!offerShown;
-  el('vault-task-caption').textContent=(extra?'Second extra compartment':'Or earn extra space')+' · '+(offer?.difficulty==='medium'?'Medium':'Tiny')+' task';
-  el('vault-task-title').textContent=offer?.title??'';
-  el('vault-task-unlock').disabled=!offerShown||generating||busy||!serverKnown;
-  const taskConfirmation=isTaskAction(confirmation);
-  el('vault-confirm').hidden=!confirmation;
-  el('vault-confirm-text').textContent=taskConfirmation
-   ?'Confirm you completed “'+(offer?.title??'')+'”. Beehive records your task and unlocks '+(extra?'the second':'one')+' extra compartment. Assisted wins earn 1 coin.'
-   :'Spend 5 coins for '+(confirmation==='buy2'?'a second':'one')+' extra compartment in this vault? It stays after restart. Assisted wins earn 1 coin.';
-  el('vault-confirm-buy').textContent=taskConfirmation?'Confirm task done':'Spend 5 coins';
-  el('vault-confirm-buy').disabled=generating||busy||!serverKnown||(taskConfirmation?!offerShown:balance<5)||extra>=maxExtra||won||finished;
+  exchange.paint({
+   offer:offerFor(current,extra),captionText:extra?'Second extra compartment':'Or earn extra space',
+   canUnlock:extra<maxExtra&&!won&&!finished,disabled:generating||busy||!serverKnown,
+   confirmation:confirmation?(isTaskAction(confirmation)?'task':'coins'):null,coinCost:5,coinAffordable:balance>=5,
+   taskBenefit:(extra?'the second':'one')+' extra compartment',
+   coinBenefit:(confirmation==='buy2'?'a second':'one')+' extra compartment in this vault',
+   afterUnlock:(isTaskAction(confirmation)?'':'It stays after restart. ')+'Assisted wins earn 1 coin.'
+  });
   const pending=Object.keys(state.pending).length;
   el('vault-retry').hidden=!pending||busy;
   el('vault-reward').textContent=won?'Reward earned · +'+(state.rewards[current.id]??1)+' 🪙':finished?(pending?'Win saved; coin '+(busy?'recording…':'pending sync'):'Vault sorted!'):'Win a new vault · +'+winCoins(current.grade,extra)+' 🪙';
@@ -295,9 +297,6 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
  el('vault-new-grade').onchange=()=>{if(!state||generating||state.draft)return;state.drawGrade=el('vault-new-grade').value;save();};
  el('vault-new').onclick=()=>void newVault();
  el('vault-boost').onclick=()=>{if(!state||el('vault-boost').disabled)return;confirmation=slotCount(level().id)?'buy2':'buy';paint();};
- el('vault-task-unlock').onclick=()=>{if(!state||el('vault-task-unlock').disabled)return;confirmation=slotCount(level().id)?'task2':'task1';paint();};
- el('vault-confirm-cancel').onclick=()=>{confirmation=false;paint();};
- el('vault-confirm-buy').onclick=()=>{if(!state||!confirmation||el('vault-confirm-buy').disabled)return;const id=level().id;void sync(confirmation,id).then(ok=>{if(ok)void drain();});};
  el('vault-retry').onclick=()=>void refresh();
  window.addEventListener('online',()=>{if(opened)void refresh();});
  return {setOwner,open};

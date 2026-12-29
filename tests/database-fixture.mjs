@@ -4,7 +4,7 @@ const access=JSON.parse(await readFile(new URL('./fixtures/live-access.json',imp
 const policies=JSON.parse(await readFile(new URL('./fixtures/live-policies.json',import.meta.url)));
 
 // Synthetic data only. Caller must provide an empty, isolated database.
-export async function initializeFixture(db,owner,other,{createRoles=true}={}){
+export async function initializeFixture(db,owner,other,{createRoles=true,beforeMigration=null}={}){
  if(createRoles) await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;`);
  await db.exec(`
  create schema auth; create table auth.users(id uuid primary key);
@@ -46,5 +46,8 @@ export async function initializeFixture(db,owner,other,{createRoles=true}={}){
  for(const p of policies) await db.exec(`create policy ${p.policyname} on public.${p.tablename} for ${p.cmd} to authenticated ${p.qual?'using ('+p.qual+')':''} ${p.with_check?'with check ('+p.with_check+')':''};`);
  await db.query('insert into auth.users values ($1),($2)',[owner,other]);
  await db.query('insert into pet_state values ($1,20,now())',[owner]);
- for(const path of (await readdir('supabase/migrations')).sort()) await db.exec(await readFile('supabase/migrations/'+path,'utf8'));
+ for(const path of (await readdir('supabase/migrations')).sort()){
+  if(beforeMigration)await beforeMigration(db,path);
+  await db.exec(await readFile('supabase/migrations/'+path,'utf8'));
+ }
 }
