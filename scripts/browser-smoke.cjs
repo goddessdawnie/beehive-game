@@ -74,15 +74,18 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  const id=args.p_level_id,action=args.p_action;
  const grade=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.grade??(id>='vault-031'&&id<='vault-038'?'Fiendish':'Other');
  let charged=false,awarded=false,task_redeemed=false;
+ const coinCost=window.vaultMockCoinCost??50;
  saved.taskRedeemed??=[];saved.taskEarned??=0;
- const balance=()=>11+Number(localStorage.getItem('mock-vault-test-earned')||0)+(window.vaultBalanceOffset||0)+saved.won.reduce((n,id)=>n+(saved.rewards[id]??1),0)-(saved.boosted.length+saved.secondBoosted.length-saved.taskRedeemed.length)*5+saved.taskEarned;
+ const balance=()=>11+Number(localStorage.getItem('mock-vault-test-earned')||0)+(window.vaultBalanceOffset||0)+saved.won.reduce((n,id)=>n+(saved.rewards[id]??1),0)-(saved.boosted.length+saved.secondBoosted.length-saved.taskRedeemed.length)*50+saved.taskEarned;
  if(action==='buy'&&!saved.boosted.includes(id)){
-  if(balance()<5)return {data:null,error:{message:'Not enough coins'}};
-  saved.boosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
+  if(args.p_expected_cost!==coinCost)return {data:null,error:{message:'Coin price changed; refresh the game before purchasing'}};
+  if(balance()<coinCost)return {data:null,error:{message:'Not enough coins'}};
+  saved.boosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-coinCost});
  }
  if(action==='buy2'&&!saved.secondBoosted.includes(id)){
-  if(!['Diabolical','Nefarious'].includes(grade)||!saved.boosted.includes(id)||balance()<5)return {data:null,error:{message:'Cannot add second space'}};
-  saved.secondBoosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-5});
+  if(args.p_expected_cost!==coinCost)return {data:null,error:{message:'Coin price changed; refresh the game before purchasing'}};
+  if(!['Diabolical','Nefarious'].includes(grade)||!saved.boosted.includes(id)||balance()<coinCost)return {data:null,error:{message:'Cannot add second space'}};
+  saved.secondBoosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-coinCost});
  }
  if((action==='task1'||action==='task2')&&!(action==='task1'?saved.boosted:saved.secondBoosted).includes(id)){
   const slot=action==='task1'?1:2,offer=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers?.find(o=>o.slot===slot);
@@ -96,7 +99,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   saved.won.push(id);saved.rewards[id]=reward;awarded=true;window.ledgerRows.push({coins_delta:reward});
  }
  localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
- return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),charged,awarded,task_redeemed,task_offers:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers??[]},error:null};
+ return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),coin_cost:coinCost,charged,awarded,task_redeemed,task_offers:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers??[]},error:null};
 }if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
@@ -875,7 +878,12 @@ await page.reload();await page.locator('#game:not(.hidden)').waitFor();
 await page.locator('#tab-play').click();await page.locator('#open-gem-vault').click();
 await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('11'));
 assert.deepEqual((await vaultState()).runs['vault-001'],[vaultProof[0]],'Local history resumes');
+assert.equal(await page.locator('#vault-boost').isDisabled(),true);
+assert.match(await page.locator('#vault-boost').innerText(),/50 🪙/);
+await page.evaluate(()=>{localStorage.setItem('mock-vault-test-earned','100');window.ledgerRows.push({coins_delta:100});document.dispatchEvent(new Event('visibilitychange'));});
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='111 🪙 available');
 await page.locator('#vault-boost').click();assert.equal(await page.locator('#vault-confirm').isVisible(),true);
+assert.match(await page.locator('#vault-confirm-text').innerText(),/Spend 50 coins/);
 await page.locator('#vault-confirm-cancel').click();
 assert.equal(await vaultCells.count(),6,'Cancel does not buy anything');
 await page.evaluate(()=>window.vaultFailNextClaim=true);
@@ -885,16 +893,23 @@ assert.match(await page.locator('#vault-progress').innerText(),/Vault sorted/);
 assert.ok((await vaultState()).pending['vault-001'].length);
 await page.locator('#vault-retry').click();
 await page.waitForFunction(()=>document.querySelector('#vault-reward').textContent.includes('Reward earned'));
-assert.equal(await page.locator('#vault-balance').innerText(),'12 🪙 available');
+assert.equal(await page.locator('#vault-balance').innerText(),'112 🪙 available');
 assert.deepEqual((await vaultState()).won,['vault-001']);
 await page.locator('#vault-restart').click();
 for(const move of vaultProof)await vaultMove(move);
 assert.match(await page.locator('#vault-progress').innerText(),/Vault sorted/);
-assert.equal(await page.locator('#vault-balance').innerText(),'12 🪙 available','Replay cannot duplicate the reward');
+assert.equal(await page.locator('#vault-balance').innerText(),'112 🪙 available','Replay cannot duplicate the reward');
 await page.locator('#vault-next').click();
 assert.equal(await page.locator('#vault-level').inputValue(),'1');
+await page.locator('#vault-boost').click();
+await page.evaluate(()=>window.vaultMockCoinCost=51);
+await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-boost').textContent.includes('51 🪙'));
+assert.equal(await vaultCells.count(),6);assert.equal(await page.locator('#vault-balance').innerText(),'112 🪙 available');
+await page.evaluate(()=>{window.vaultMockCoinCost=50;document.dispatchEvent(new Event('visibilitychange'));});
+await page.waitForFunction(()=>document.querySelector('#vault-boost').textContent.includes('50 🪙'));
 await page.locator('#vault-boost').click();await page.locator('#vault-confirm-buy').click();
-await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('7 🪙'));
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='62 🪙 available');
 assert.equal(await vaultCells.count(),7);assert.equal(await page.locator('#vault-boost').isDisabled(),true);
 assert.deepEqual((await vaultState()).boosted,['vault-002']);
 for(const theme of ['light','dark']){
@@ -904,12 +919,12 @@ for(const theme of ['light','dark']){
 }
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();
 await page.locator('#tab-play').click();await page.locator('#open-gem-vault').click();
-await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('7 🪙'));
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent.includes('62 🪙'));
 assert.equal(await vaultCells.count(),7,'Paid extra space resumes with server receipt');
 const secondProof=JSON.parse(fs.readFileSync(path.join(root,'tests/fixtures/gem-vault-solutions.json'),'utf8'))['vault-002'];
 await vaultMove(secondProof[0]);await page.locator('#vault-restart').click();
 assert.equal(await vaultCells.count(),7,'Free restart preserves purchased space');
-assert.equal(await page.locator('#vault-balance').innerText(),'7 🪙 available');
+assert.equal(await page.locator('#vault-balance').innerText(),'62 🪙 available');
 // A lost registration response resumes the exact server-issued board.
 await page.evaluate(()=>window.vaultFailNextDraw=true);
 await page.locator('#vault-new-grade').selectOption('Tricky');await page.locator('#vault-new').click();
@@ -934,7 +949,7 @@ await page.locator('#vault-level').selectOption('1');assert.equal(await vaultCel
 await page.locator('#vault-level').selectOption('38');assert.equal(await vaultCells.count(),generated.board.length+1);
 for(const m of newProof.slice(1))await vaultMove(m);
 await page.waitForFunction(()=>document.querySelector('#vault-reward').textContent.includes('Reward earned'));
-assert.equal(await page.locator('#vault-balance').innerText(),'3 🪙 available');
+assert.equal(await page.locator('#vault-balance').innerText(),'13 🪙 available');
 await page.locator('#vault-new-grade').selectOption('Diabolical');await page.locator('#vault-next').click();
 await page.waitForFunction(()=>document.querySelector('#vault-level').selectedOptions[0].textContent.includes('Diabolical')&&!document.querySelector('#vault-new').disabled);
 const lastGenerated=(await vaultState()).generated;assert.notEqual(lastGenerated.id,generated.id);assert.equal(await vaultCells.count(),10);
@@ -947,10 +962,10 @@ assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
 await page.locator('#vault-level').selectOption('30');
 assert.match(await page.locator('#vault-reward').innerText(),/\+2/);
 await page.locator('#vault-level').selectOption('38');
-await page.evaluate(()=>{localStorage.setItem('mock-vault-test-earned','12');window.ledgerRows.push({coins_delta:12});document.dispatchEvent(new Event('visibilitychange'));});
-await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='15 🪙 available');
+await page.evaluate(()=>{localStorage.setItem('mock-vault-test-earned','192');window.ledgerRows.push({coins_delta:92});document.dispatchEvent(new Event('visibilitychange'));});
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='105 🪙 available');
 await page.locator('#vault-boost').click();await page.locator('#vault-confirm-buy').click();
-await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='10 🪙 available');
+await page.waitForFunction(()=>document.querySelector('#vault-balance').textContent==='55 🪙 available');
 assert.equal(await vaultCells.count(),11);assert.match(await page.locator('#vault-reward').innerText(),/\+1/);
 assert.match(await page.locator('#vault-boost').innerText(),/2nd extra slot/);
 await page.locator('#vault-boost').click();await page.locator('#vault-confirm-buy').click();

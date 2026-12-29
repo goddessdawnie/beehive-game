@@ -44,7 +44,7 @@ try{if(localStorage.getItem('beehive-theme')==='dark')document.documentElement.d
   <p id="vault-instructions" class="vault-instructions">Tap a stack, then a matching or empty compartment. Matching gems move together; complete sets lock.</p>
   <div id="vault-board" role="group" aria-label="Gem sorting compartments"></div>
   <p id="vault-status" class="vault-status" role="status" aria-live="polite"></p>
-  <div class="vault-toolbar"><button type="button" id="vault-undo">↶ Undo</button><button type="button" id="vault-restart">Restart</button><button type="button" id="vault-boost">Extra space · 5 🪙</button></div>
+  <div class="vault-toolbar"><button type="button" id="vault-undo">↶ Undo</button><button type="button" id="vault-restart">Restart</button><button type="button" id="vault-boost" disabled>Extra space</button></div>
   <div id="vault-exchange" class="play-task-exchange"></div>
   <p id="vault-reward" class="vault-reward" role="status" aria-live="polite"></p>
   <button type="button" id="vault-retry" hidden>Retry coin sync</button><button type="button" id="vault-next" hidden>Next vault</button>
@@ -532,10 +532,10 @@ const kaedokuUI=createKaedokuUI({el,claimReward:async({owner,id,solution,layout,
  return data;
 }});
 const playTaskLocation=createPlayTaskLocation({select:el('play-task-location')});
-const vaultUI=createGemVaultUI({el,taskLocation:playTaskLocation.get,request:async({owner,action,id,moves})=>{
+const vaultUI=createGemVaultUI({el,taskLocation:playTaskLocation.get,request:async({owner,action,id,moves,expectedCost})=>{
  const {data:{user}}=await db.auth.getUser();
  if(user?.id!==owner)throw Error('Account changed');
- const {data,error}=await db.rpc('gem_vault',{p_action:action,p_level_id:id,p_moves:moves});
+ const {data,error}=await db.rpc('gem_vault',{p_action:action,p_level_id:id,p_moves:moves,...(expectedCost===undefined?{}:{p_expected_cost:expectedCost})});
  if(error)throw error;
  if(data?.awarded||data?.charged||action==='task1'||action==='task2')void load();
  return data;

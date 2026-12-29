@@ -54,6 +54,27 @@ export async function testRest(db,url,owner,other){
   const timer=(await db.query("select id from beehive_timers where owner_id=$1 and status='pending'",[owner])).rows[0];
   assert.equal((await request('rpc/beehive_cancel_timer',owner,{p_id:timer.id})).data,true);
   console.log('PASS authenticated HTTP task completion/undo, rewards, timer start/cancel, game reads and access boundaries');
+  // Verify named-argument dispatch for both the older browser RPC and
+  // the quoted purchase RPC; no cached client may pay a changed price.
+  const vaultOwner=randomUUID();
+  await db.query('insert into auth.users values($1)',[vaultOwner]);
+  await db.query('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values($1,0,100,now())',[vaultOwner]);
+  await db.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,50,'HTTP vault fixture')",[vaultOwner]);
+  const args={p_action:'buy',p_level_id:'vault-001',p_moves:null};
+  const status=await request('rpc/gem_vault',vaultOwner,{p_action:'status',p_level_id:null,p_moves:null});
+  assert.equal(status.status,200,JSON.stringify(status.data));assert.equal(status.data.coin_cost,50);assert.equal(status.data.balance,50);
+  for(const body of [args,{...args,p_expected_cost:5}]){
+   const stale=await request('rpc/gem_vault',vaultOwner,body);
+   assert.ok(stale.status>=400);assert.match(stale.data.message,/Coin price changed/);
+  }
+  const paid=await request('rpc/gem_vault',vaultOwner,{...args,p_expected_cost:50});
+  assert.equal(paid.status,200,JSON.stringify(paid.data));assert.equal(paid.data.charged,true);assert.equal(paid.data.balance,0);
+  const retry=await request('rpc/gem_vault',vaultOwner,args);
+  assert.equal(retry.status,200,JSON.stringify(retry.data));assert.equal(retry.data.charged,false);
+  const anonBuy=await request('rpc/gem_vault',null,{...args,p_expected_cost:50});assert.ok(anonBuy.status>=400);
+  assert.deepEqual((await db.query("select coins_delta from public.reward_ledger where owner_id=$1 and reason='gem_vault_space:vault-001'",[vaultOwner])).rows,[{coins_delta:-50}]);
+  console.log('PASS HTTP quoted Vault purchase, stale-price rejection, retry and owner access');
+
  }finally{
   await exec('docker',['rm','-f',container]).catch(()=>{});
   await db.query(`drop role ${role}`);

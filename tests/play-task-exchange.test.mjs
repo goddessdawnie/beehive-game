@@ -101,3 +101,34 @@ test('common candidate pool preserves different boost and cryptogram policies',a
   assert.equal((await q("select public.cryptogram_reserve($1,$2,123,'task') v",[owner,randomUUID()]))[0].v.title,'Neutral tiny chore');
  }finally{await db.close();}
 });
+
+test('price migration preserves a previously purchased five-coin slot and requires a current quote for new purchases',async()=>{
+ const db=new PGlite(),owner=randomUUID(),other=randomUUID();
+ const q=async(sql,args=[])=>(await db.query(sql,args)).rows;
+ let receipt,ledger;
+ try{
+  await initializeFixture(db,owner,other,{beforeMigration:async(_,path)=>{
+   if(!path.endsWith('_gem_vault_quoted_price.sql'))return;
+   await q('update public.pet_state set care_points=0 where owner_id=$1',[owner]);
+   await q("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,55,'fixture')",[owner]);
+   await db.exec('set role authenticated');await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+   const old=(await q("select public.gem_vault('buy','vault-001',null) v"))[0].v;
+   assert.equal(old.balance,50);assert.equal(old.charged,true);
+   await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");
+   ledger=await q('select * from public.reward_ledger order by id');
+   receipt=await q('select * from bee.gem_vault_receipts');
+  }});
+  assert.deepEqual(await q('select * from public.reward_ledger order by id'),ledger);
+  assert.deepEqual(await q('select * from bee.gem_vault_receipts'),receipt);
+  await db.exec('set role authenticated');await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+  const retry=(await q("select public.gem_vault('buy','vault-001',null) v"))[0].v;
+  assert.equal(retry.balance,50);assert.equal(retry.charged,false);assert.equal(retry.coin_cost,50);
+  await assert.rejects(q("select public.gem_vault('buy','vault-002',null)"),/Coin price changed/);
+  await assert.rejects(q("select public.gem_vault('buy','vault-002',null,5)"),/Coin price changed/);
+  const paid=(await q("select public.gem_vault('buy','vault-002',null,50) v"))[0].v;
+  assert.equal(paid.balance,0);assert.equal(paid.charged,true);
+  await db.exec('reset role');
+  assert.deepEqual((await q("select coins_delta from public.reward_ledger where owner_id=$1 and reason like 'gem_vault_space:%' order by coins_delta",[owner])).map(x=>x.coins_delta),[-50,-5]);
+  for(const role of ['anon','authenticated','service_role'])assert.equal((await q("select has_function_privilege($1,'bee.play_spend_coins(uuid,integer,text,integer)','execute') v",[role]))[0].v,false);
+ }finally{await db.close();}
+});

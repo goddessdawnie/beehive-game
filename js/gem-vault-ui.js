@@ -7,7 +7,7 @@ import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-genera
 export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Florence',storage=localStorage}){
  const grid=el('vault-board'), levelSelect=el('vault-level');
  let owner=null, generation=0, state=null, selected=-1, nodes=[], serverKnown=false;
- let balance=null, busy=false, generating=false, confirmation=false, message='', warning='', opened=false;
+ let balance=null, coinCost=null, busy=false, generating=false, confirmation=false, message='', warning='', opened=false;
  const originals=new Map(levels.map(level=>[level.id,level]));
  const allLevels=(s=state)=>s?.generated?[...levels,s.generated]:levels;
  const lookup=(id,s=state)=>originals.get(id)||(s?.generated?.id===id?s.generated:null);
@@ -65,7 +65,7 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
  }
  function setOwner(who){
   if(owner===who)return;
-  generation++;owner=who;state=null;selected=-1;nodes=[];serverKnown=false;balance=null;
+  generation++;owner=who;state=null;selected=-1;nodes=[];serverKnown=false;balance=null;coinCost=null;
   busy=false;generating=false;confirmation=false;message='';warning='';opened=false;
   exchange.clear();grid.replaceChildren();el('vault-status').textContent='';el('vault-reward').textContent='';
   el('vault-progress').textContent='';el('vault-balance').textContent='';
@@ -133,12 +133,12 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
   el('vault-next').disabled=generating||busy||Object.keys(state.pending).length>0;
   el('vault-next').textContent=state.index>=levels.length-1?'New vault':'Next vault';
   el('vault-balance').textContent=balance===null?'Coins unavailable':balance+' 🪙 available';
-  el('vault-boost').disabled=generating||busy||!serverKnown||extra>=maxExtra||won||finished||balance<5;
-  el('vault-boost').textContent=extra>=maxExtra?(maxExtra===2?'2 extra slots unlocked':'Extra space unlocked'):won?'Reward already earned':extra?'2nd extra slot · 5 🪙':'Extra space · 5 🪙';
+  el('vault-boost').disabled=generating||busy||!serverKnown||extra>=maxExtra||won||finished||coinCost===null||balance<coinCost;
+  el('vault-boost').textContent=extra>=maxExtra?(maxExtra===2?'2 extra slots unlocked':'Extra space unlocked'):won?'Reward already earned':(extra?'2nd extra slot':'Extra space')+(coinCost===null?'':' · '+coinCost+' 🪙');
   exchange.paint({
    offer:offerFor(current,extra),captionText:extra?'Second extra compartment':'Or earn extra space',
    canUnlock:extra<maxExtra&&!won&&!finished,disabled:generating||busy||!serverKnown,
-   confirmation:confirmation?(isTaskAction(confirmation)?'task':'coins'):null,coinCost:5,coinAffordable:balance>=5,
+   confirmation:confirmation?(isTaskAction(confirmation)?'task':'coins'):null,coinCost,coinAffordable:coinCost!==null&&balance>=coinCost,
    taskBenefit:(extra?'the second':'one')+' extra compartment',
    coinBenefit:(confirmation==='buy2'?'a second':'one')+' extra compartment in this vault',
    afterUnlock:(isTaskAction(confirmation)?'':'It stays after restart. ')+'Assisted wins earn 1 coin.'
@@ -193,9 +193,9 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
   if(!owner||!state||busy||generating)return false;
   if(action==='status')id=state.generated?.id??null;
   const who=owner, epoch=generation;busy=true;paint();
-  let success=false;
+  let success=false,refreshQuote=false;
   try{
-   const data=await request({owner:who,action,id,moves});
+   const data=await request({owner:who,action,id,moves,expectedCost:action==='buy'||action==='buy2'?coinCost:undefined});
    if(epoch!==generation)return false;
    if(!data||!Array.isArray(data.won)||!Array.isArray(data.boosted)||!Number.isFinite(Number(data.balance)))throw Error('Invalid vault receipt');
    // Server returns the bounded original receipts plus the requested
@@ -220,7 +220,7 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
     if(state.won.includes(id)||!b||!solved(b))delete state.pending[id];
    }
    if(gen&&id===gen&&Array.isArray(data.task_offers))state.generated.task_offers=taskOffers(data.task_offers);
-   balance=Number(data.balance);serverKnown=true;
+   balance=Number(data.balance);coinCost=Number.isSafeInteger(data.coin_cost)&&data.coin_cost>0?data.coin_cost:null;serverKnown=true;
    if(isTaskAction(action)){
     if(slotCount(id)<(action==='task2'?2:1))throw Error('Extra space was not confirmed');
     confirmation=false;message=data.task_redeemed?'Task completed · extra compartment unlocked!':'Extra compartment already unlocked.';
@@ -233,12 +233,13 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
   }catch(error){
    if(epoch!==generation)return false;
    if(isTaskAction(action)){message='Task unlock not confirmed: '+(error.message||'try again')+'.';confirmation=false;}
-   else if(action==='buy'||action==='buy2'){message='Extra space not confirmed: '+(error.message||'try again')+'. Retrying cannot double-charge.';confirmation=false;}
+   else if(action==='buy'||action==='buy2'){message='Extra space not confirmed: '+(error.message||'try again')+'. Retrying cannot double-charge.';confirmation=false;refreshQuote=/Coin price changed/i.test(error.message||'');if(refreshQuote)coinCost=null;}
    else if(action==='claim')message='Win is saved; coin sync failed. Retry when connected.';
-   else {serverKnown=false;balance=null;warning='Coin service unavailable. You can still sort, undo and restart.';}
+   else {serverKnown=false;balance=null;coinCost=null;warning='Coin service unavailable. You can still sort, undo and restart.';}
   }finally{
    if(epoch===generation){busy=false;paint();}
   }
+  if(refreshQuote&&epoch===generation)void refresh();
   return success;
  }
  async function drain(){
