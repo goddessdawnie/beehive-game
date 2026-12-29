@@ -27,6 +27,8 @@ test('opted-in routine retention preserves latest occurrences, notes, receipts, 
    weekly3=await insert('Routine weekly',36,{s:weekly,rule:'weekly'}),
    weekly4=await insert('Routine weekly',29,{s:weekly,rule:'weekly'});
   await db.query("insert into bee.cryptogram_receipts(owner_id,puzzle_id,answer_hash,coins,action,task_id,bonus) values($1,$2,$3,1,'complete',$4,true)",[owner,randomUUID(),'f'.repeat(64),quest]);
+  const vaultTask=await insert('Routine',24);
+  await db.query("insert into bee.gem_vault_task_offers(owner_id,level_id,slot,source,source_id,title,difficulty,completed_task_id) values($1,'vault-001',1,'task',$2,'Routine','tiny',$2)",[owner,vaultTask]);
   const lone=randomUUID(),last=await insert('Routine lone',80,{s:lone});
   const policy={[series]:['Routine'],[weekly]:['Routine weekly'],[lone]:['Routine lone'],[foreignSeries]:['Routine']};
   const prune=async dry=>(await db.query('select bee.prune_routine_recurring_history($1,$2,$3) v',[owner,JSON.stringify(policy),dry])).rows[0].v;
@@ -49,7 +51,7 @@ test('opted-in routine retention preserves latest occurrences, notes, receipts, 
   assert.deepEqual(retired.map(r=>r.retired_task_id).sort(),[old,old2,weekly1].sort());
   assert(retired.every(r=>r.task_id===null));
   const survivors=(await db.query('select id from public.tasks')).rows.map(r=>r.id);
-  for(const id of [notes,edited,recent,future,deferred,renamed,quest,widget,foreign,protective,weekly2,weekly3,weekly4,last]) assert(survivors.includes(id),id);
+  for(const id of [notes,edited,recent,future,deferred,renamed,quest,widget,vaultTask,foreign,protective,weekly2,weekly3,weekly4,last]) assert(survivors.includes(id),id);
   for(const id of [old,old2,weekly1]) assert(!survivors.includes(id));
   assert.equal((await prune(false)).removed,0);
   await assert.rejects(()=>db.query("select bee.set_task_status($1,$2,'completed')",[owner,old]),/Task not found/);
