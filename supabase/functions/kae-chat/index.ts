@@ -1,6 +1,6 @@
 import { attachmentTurn } from "./attachment.js";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { recentConversationMessages, compactRecentTaskActivity, explicitlyResumesOlderTopic } from "./history-context.js";
+import { recentConversationMessages, compactRecentTaskActivity, explicitlyResumesOlderTopic, stripHistoryStamps } from "./history-context.js";
 const cors={"Access-Control-Allow-Origin":"https://goddessdawnie.github.io","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Content-Type":"application/json"};
 const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:cors});
 Deno.serve(async(req)=>{
@@ -78,7 +78,7 @@ Deno.serve(async(req)=>{
   resumeOlder:mode==="chat"&&explicitlyResumesOlderTopic(message)
  });
  const messages=[{role:"system",content:(context?.character?.card||"You are Kae, a proud, mischievous little dragon who considers this house his estate.")+(memoryGuidance?"\n\n"+memoryGuidance:"")+"\n\n"+comfortGuidance
-   +"\n\n"+beeGuidance+"\n\n"+temporalGuidance+"\n\nRecent task activity covers the last rolling 48 elapsed hours, includes current statuses, update and completion times, and completion notes. A reopened task is open, not completed. This context is not a command to report tasks and is not necessarily exhaustive when partial; do not imply a complete activity history."+"\n\nRecent conversation messages may carry compact [MM/DD HH:MM] timestamps in America/New_York. These are internal historical markers, not dialogue to quote. Past entries may be hours or days old. Dawn and you live ordinary, continuing lives between these occasional conversations; neither of you is frozen in the last scene, waiting for attention, or abandoned by a normal gap. Previous exchanges are memories, not proof that an activity, request, or conversation is still underway. A wish or unfinished conversation does not become Dawn's obligation. If Dawn explicitly resumes an older topic, follow her lead; otherwise engage this visit on its own terms. You may refer playfully to earlier events without claiming that unmentioned offscreen events definitely occurred. Do not guilt her for gaps. Prioritize her latest message. Do not reproduce timestamps or internal metadata in your reply unless Dawn directly requests the time."
+   +"\n\n"+beeGuidance+"\n\n"+temporalGuidance+"\n\nRecent task activity covers the last rolling 48 elapsed hours, includes current statuses, update and completion times, and completion notes. A reopened task is open, not completed. This context is not a command to report tasks and is not necessarily exhaustive when partial; do not imply a complete activity history."+"\n\nRecent conversation messages may carry compact [MM/DD HH:MM] timestamps in America/New_York. Beehive automatically adds these markers from message metadata solely to let you understand when earlier events happened and how much time has passed. They are not spoken by either of you. Never start your reply with a timestamp marker; the app handles timestamps automatically. Past entries may be hours or days old. Dawn and you live ordinary, continuing lives between these occasional conversations; neither of you is frozen in the last scene, waiting for attention, or abandoned by a normal gap. Previous exchanges are memories, not proof that an activity, request, or conversation is still underway. A wish or unfinished conversation does not become Dawn's obligation. If Dawn explicitly resumes an older topic, follow her lead; otherwise engage this visit on its own terms. You may refer playfully to earlier events without claiming that unmentioned offscreen events definitely occurred. Do not guilt her for gaps. Prioritize her latest message. Do not reproduce automatic timestamp markers or other internal metadata in your reply. If Dawn asks the time, answer naturally in words."
    +"\n\nA glimpse of the estate today:\n"+estateGlimpse},
    ...historyMessages,
    {role:"user",content:mode==="chat"?(turn?.content??message):mode==="gift"?"Dawn has just given you "+giftItem.item.name+" as a gift for your hoard. You now own "+giftItem.quantity+". React however you wish.":initiative}];
@@ -87,7 +87,7 @@ Deno.serve(async(req)=>{
  if(!upstream)return reply({error:"Kae is unavailable right now"},502);
  if(!upstream.ok)return reply({error:"DeepSeek request failed",status:upstream.status},502);
  const result=await upstream.json().catch(()=>null);
- const answer=result?.choices?.[0]?.message?.content?.trim();
+ const answer=stripHistoryStamps(result?.choices?.[0]?.message?.content).trim();
  if(!answer)return reply({error:"No reply returned"},502);
  const entries=mode==="chat"?[{role:"user",source:"user",content:turn?.history??message},{role:"mochi",source:"deepseek",content:answer.slice(0,4000)}]:[{role:"mochi",source:"deepseek",content:answer.slice(0,4000)}];
  const {error:saveError}=await db.from("mochi_messages").insert(entries);

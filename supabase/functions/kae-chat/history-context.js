@@ -12,6 +12,11 @@ export function easternHistoryStamp(timestamp){
  const part=type=>parts.find(x=>x.type===type)?.value;
  return '['+part('month')+'/'+part('day')+' '+part('hour')+':'+part('minute')+']';
 }
+// Only remove leading machine-generated history labels from Kae's text.
+// Preserve ordinary times, bracketed stage directions and original user text.
+export function stripHistoryStamps(content){
+ return typeof content==="string"?content.replace(/^(?:\s*\[(?:0[1-9]|1[0-2])\/(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d\]\s*)+/,""): "";
+}
 export function explicitlyResumesOlderTopic(message){
  return typeof message==="string" && /\b(?:remember (?:when|that|our)|last time|we (?:talked|discussed)|back to (?:our|that)|continue (?:our|the) (?:conversation|discussion)|earlier we)\b/i.test(message);
 }
@@ -36,7 +41,8 @@ export function recentConversationMessages(rows,limit=12,policy={}){
  for(let i=candidates.length-1;i>=0;i--){
   const item=candidates[i],stamp=easternHistoryStamp(item.created_at);
   const role=item.role==="mochi"?"assistant":"user";
-  const content=typeof item.content==="string"?item.content:"";
+  const original=typeof item.content==="string"?item.content:"";
+  const content=role==="assistant"?stripHistoryStamps(original):original;
   let marked=stamp&&!content.startsWith(stamp+" ")?stamp+" "+content:content;
   if(used+marked.length>maxChars){
    if(chosen.length>0)continue;
