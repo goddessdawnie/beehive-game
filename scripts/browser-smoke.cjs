@@ -1598,6 +1598,10 @@ assert.ok(await ngCells.evaluateAll(g=>g.some(n=>n.style.getPropertyValue('--ng-
 assert.equal((await ngState()).balance,493);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Nonogram never uses unrelated daily Play claims');
 await page.locator('#back-nonogram').click();await page.locator('#tab-tasks').click();
+// The nonogram reload restores the default Today filter; reestablish the
+// preceding authentication scenario's Anytime task selection.
+await page.locator('[data-filter="anytime"]').click();
+await page.waitForFunction(()=>document.querySelector('#tasks .task strong')?.textContent==='Open task');
 assert.deepEqual(errors,[]);
 // Cancel only dismisses this form; Complete persists the entered note.
 const taskToComplete=page.locator('#tasks .task').filter({hasText:'Open task'});
