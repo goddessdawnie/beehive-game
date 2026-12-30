@@ -1,9 +1,7 @@
 # Shared picture grids (v1)
 
 A small, static, game-independent picture catalog and pure JavaScript helpers in
-`js/picture-grid.js`. No Supabase rows, AI calls, user accounts, startup fetch,
-or original PNGs are needed for playing. This is infrastructure, not a newly
-installed game. It does not change the existing Play registry.
+`js/picture-grid.js`. No Supabase rows, AI calls, startup fetch, or original PNGs are needed for the grid library itself. Nonograms are its first game consumer: a compact server-side mask catalog validates puzzle unlocks and rewards, while the static grid supplies clues and the color reveal.
 
 ## Asset contract
 
@@ -90,9 +88,8 @@ This command replaces output category files rather than appending; include
 the complete intended selection when regenerating a catalog, or merge reviewed
 records by stable ID and run validation. Source data and licensing details
 should be retained in the new grid records; avoid downloading assets at runtime.
-The bundled catalog is static JSON and can be extended incrementally without
-a database migration.
+The bundled catalog is static JSON and can be extended incrementally for non-rewarded consumers without a database migration. New reward-bearing nonogram pictures also need their stable picture ID, category and certified binary mask registered in the private server catalog; verify exact asset parity in tests.
 
 Deferred by Dawn: user-facing upload/resize/color simplifier, private
-personal grid saving, new puzzle games, and printable diamond-dot/cross-stitch/
+personal grid saving, additional puzzle games, and printable diamond-dot/cross-stitch/
 journal templates. Build these as consumers of this shared contract.

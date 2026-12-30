@@ -15,7 +15,7 @@ Private, mobile-friendly task-and-companion game featuring Kae, a fictional drag
 - Catalog: `activity_catalog`, `activity_log`; Three Things catalog matches retain `activity_id` on the resulting task.
 - Kae: `character_profiles.character_card` is his voice/personality source. `kae-chat` receives selected estate facts and conversation history; `kae-ambient` produces a brief, independent observation. `pet_state` holds comfort.
 - Treasury: `reward_shop`, `kae_inventory`, `reward_requests`; `purchase_kae_reward` performs an atomic purchase.
-- Play: `three-things` Edge Function creates optional suggestions in `three_things`. `wordle_answers` is populated by the existing 8 AM Bee verification pass. `claim_daily_game` awards two coins per eligible claim, with a shared limit of five claims per New York calendar day, tracked in `daily_game_claims`. Kaedoku achievements, Gem Vault purchases and wins, and Cryptogram rewards use separate server-validated claims, outside that shared daily allowance.
+- Play: `three-things` Edge Function creates optional suggestions in `three_things`. `wordle_answers` is populated by the existing 8 AM Bee verification pass. `claim_daily_game` awards two coins per eligible claim, with a shared limit of five claims per New York calendar day, tracked in `daily_game_claims`. Kaedoku achievements, Gem Vault purchases and wins, Cryptogram rewards, and Nonogram unlocks and wins use separate server-validated claims, outside that shared daily allowance.
 
 Task and gift actions improve Kae's comfort; normal time passage reduces it. Comfort bands inform his circumstances but do not dictate his fictional reactions. Ordinary Three Things completions receive task rewards, not additional play-game coins.
 
@@ -27,10 +27,12 @@ Use Supabase RPCs for transitions with reward, inventory or recurrence side effe
 
 - **Three Things**, **Wordle**, **Sudoku**, **Wumpus**, and **2048** are available alongside the newer puzzle games.
 - **Kaedoku** (`kaedoku`): original unique-solution dragon territory puzzles, generated on demand with bounded local procedural generation and a pre-generated fallback. Includes multiple board sizes, mixed difficulty, deduction hints and hypothesis mode. No AI calls; progress is saved locally by signed-in owner, with server-validated Hard and Fiendish achievement rewards.
-- **Gem Vault** (`gem-vault`): a gem-sorting puzzle with on-demand solvable boards, selectable difficulties, and undo/restart. Extra compartments cost Beehive coins; unassisted higher-difficulty wins earn more than assisted wins. Board issuance, purchases and win rewards are verified server-side.
+- **Gem Vault** (`gem-vault`): a gem-sorting puzzle with on-demand solvable boards, selectable difficulties, and undo/restart. Extra compartments cost 50 Beehive coins or completion of a chosen real-world task; unassisted higher-difficulty wins earn more than assisted wins. Board issuance, purchases and win rewards are verified server-side.
 - **Kae’s Secret Correspondence** (`cryptogram`): substitution cryptograms with locally encoded quotations, original messages and optionally fresh DeepSeek-written content. One coin per distinct decoded message, with no hint penalty. A small minority reveal optional quests that can be dismissed, added to tasks, or completed for the normal task reward plus an immediate-completion bonus where eligible. Generation has bounded AI budgets and local fallback.
 
-The [shared picture grid library](docs/picture-grid-library.md) supplies reusable, licensed, deterministic color grids and binary nonogram certification for future games and pattern tools. It is infrastructure, not an installed game.
+- **Nonograms** (`nonogram`): solve certified binary picture puzzles, reveal full-color pixel art, and earn one coin per first distinct solution. First picture free; subsequent pictures unlock for 50 coins or a selected real task. Free undo/restart, owner-scoped progress and server-verified receipts.
+
+The [shared Play Task Exchange](docs/play-task-exchange.md) offers up to three eligible tasks for an unlock, with an optional 10-coin reroll when alternative tasks are available. The [shared picture grid library](docs/picture-grid-library.md) supplies reusable, licensed, deterministic color grids and binary nonogram certification for this game and future games and pattern tools.
 
 The puzzle games are ad-free; coins are part of the shared Beehive economy, not real-money purchases.
 

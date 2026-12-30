@@ -57,13 +57,62 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
- }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw_with_tasks'){
+ }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='nonogram'){
+ const ngKey='mock-nonogram-'+window.authUser?.id;
+ const state=JSON.parse(localStorage.getItem(ngKey)||'{"instance_id":null,"picture_id":null,"category":null,"solved":false,"pending_id":null,"task_offers":[],"balance":500,"coin_cost":50,"menu_version":0,"reroll_cost":10,"seen_count":0,"catalog_count":64,"done":[],"seen":[],"rerolls":{}}');
+ let awarded=false,charged=false,task_redeemed=false,reroll_charged=false;
+ const {loadPictureGrids,binaryPictureMask}=await import(location.origin+'/js/picture-grid.js');
+ const all=(await loadPictureGrids({categories:['animals']})).filter(g=>g.binaryNonogram==='solved');
+ const assign=(id)=>{
+  const chosen=all.find(g=>!state.seen.includes(g.id))||all[0];
+  state.instance_id=id;state.picture_id=chosen.id;state.category=chosen.category;state.solved=false;
+  state.pending_id=null;state.task_offers=[];state.menu_version=0;state.seen.push(chosen.id);state.seen_count=state.seen.length;
+ };
+ const fail=message=>({data:null,error:{message}});
+ if(args.p_action==='prepare'){
+  if(!state.instance_id)assign(crypto.randomUUID());
+  else if(!state.pending_id&&args.p_instance===state.instance_id){
+   state.pending_id=crypto.randomUUID();
+   state.task_offers=[{slot:1,title:'Sweep stairs',difficulty:'tiny'},{slot:2,title:'Wash dishes',difficulty:'medium'},{slot:3,title:'Brush teeth',difficulty:'tiny'}];
+  }
+ }
+ if(args.p_action==='reroll'){
+  if(args.p_instance!==state.pending_id)return fail('Stale picture');
+  if(!state.rerolls[args.p_reroll_id]){
+   if(args.p_menu_version!==state.menu_version||args.p_expected_cost!==10)return fail('Stale menu');
+   state.menu_version++;state.balance-=10;reroll_charged=true;state.rerolls[args.p_reroll_id]=true;
+   state.task_offers=[{slot:1,title:'Wipe desk',difficulty:'tiny'},{slot:2,title:'Put away clothes',difficulty:'medium'},{slot:3,title:'Fill water bottle',difficulty:'tiny'}];
+  }
+ }
+ if(['task','buy'].includes(args.p_action)&&args.p_instance!==state.instance_id){
+  if(args.p_instance!==state.pending_id)return fail('Stale picture');
+  if(args.p_action==='task'){
+   if(args.p_menu_version!==state.menu_version||!state.task_offers.find(o=>o.slot===args.p_offer_slot))return fail('Stale menu');
+   state.balance+=2;task_redeemed=true;window.mockNonogramLastTask=args.p_offer_slot;
+  }else{
+   if(args.p_expected_cost!==50)return fail('Coin price changed');
+   state.balance-=50;charged=true;
+  }
+  assign(args.p_instance);
+ }
+ if(args.p_action==='claim'){
+  const chosen=all.find(g=>g.id===state.picture_id);
+  if(args.p_instance!==state.instance_id||args.p_marks!==Array.from(binaryPictureMask(chosen)).join(''))return fail('Invalid proof');
+  if(!state.done.includes(state.picture_id)){state.done.push(state.picture_id);state.balance++;awarded=true;}
+  state.solved=true;
+ }
+ localStorage.setItem(ngKey,JSON.stringify(state));
+ if(window.mockNgLoseReroll&&args.p_action==='reroll'){window.mockNgLoseReroll=false;return fail('Connection dropped after reroll');}
+ if(window.mockNgLoseUnlock&&['task','buy'].includes(args.p_action)){window.mockNgLoseUnlock=false;return fail('Connection dropped after unlock');}
+ if(window.mockNgLoseClaim&&args.p_action==='claim'){window.mockNgLoseClaim=false;return fail('Connection dropped after claim');}
+ return {data:{...state,awarded,charged,task_redeemed,reroll_charged},error:null};
+}if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw_with_tasks'){
  const draws=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}'),id='draw-'+args.p_id;
  let row=draws[id];
  if(!row){row={id,grade:args.p_grade,seed: window.vaultMockSeed??((987654321+Object.keys(draws).length*54321)>>>0),board:null,attempt:null,veil:window.vaultMockVeil??0};draws[id]=row;}
  if(row.attempt===null&&args.p_attempt!==null){
   const generator=await import(location.origin+'/js/gem-vault-generator.js');
-  row.attempt=args.p_attempt;row.board=generator.candidate(row.seed,row.grade,row.attempt);row.proof=args.p_moves;row.location=args.p_location;row.task_offers=window.vaultMockTasks?[{slot:1,title:'Brush teeth',difficulty:'tiny'},{slot:2,title:'Wash dishes',difficulty:'medium'}]:[];
+  row.attempt=args.p_attempt;row.board=generator.candidate(row.seed,row.grade,row.attempt);row.proof=args.p_moves;row.location=args.p_location;row.menu_version=0;row.reroll_cost=10;row.task_offers=window.vaultMockTasks?[{slot:1,title:'Brush teeth',difficulty:'tiny'},{slot:2,title:'Wash dishes',difficulty:'medium'},{slot:3,title:'Clear desk',difficulty:'tiny'},{slot:4,title:'Fold laundry',difficulty:'medium'},{slot:5,title:'Wipe counter',difficulty:'tiny'},{slot:6,title:'Gather paper',difficulty:'medium'}]:[];
  }
  localStorage.setItem('mock-vault-draws',JSON.stringify(draws));
  if(window.vaultFailNextDraw&&row.board){window.vaultFailNextDraw=false;return {data:null,error:{message:'connection dropped after save'}};}
@@ -75,8 +124,8 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  const grade=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.grade??(id>='vault-031'&&id<='vault-038'?'Fiendish':'Other');
  let charged=false,awarded=false,task_redeemed=false;
  const coinCost=window.vaultMockCoinCost??50;
- saved.taskRedeemed??=[];saved.taskEarned??=0;
- const balance=()=>11+Number(localStorage.getItem('mock-vault-test-earned')||0)+(window.vaultBalanceOffset||0)+saved.won.reduce((n,id)=>n+(saved.rewards[id]??1),0)-(saved.boosted.length+saved.secondBoosted.length-saved.taskRedeemed.length)*50+saved.taskEarned;
+ saved.taskRedeemed??=[];saved.taskEarned??=0;saved.rerolls??=[];
+ const balance=()=>11+Number(localStorage.getItem('mock-vault-test-earned')||0)+(window.vaultBalanceOffset||0)+saved.won.reduce((n,id)=>n+(saved.rewards[id]??1),0)-(saved.boosted.length+saved.secondBoosted.length-saved.taskRedeemed.length)*50+saved.taskEarned-10*saved.rerolls.length;
  if(action==='buy'&&!saved.boosted.includes(id)){
   if(args.p_expected_cost!==coinCost)return {data:null,error:{message:'Coin price changed; refresh the game before purchasing'}};
   if(balance()<coinCost)return {data:null,error:{message:'Not enough coins'}};
@@ -87,10 +136,28 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   if(!['Diabolical','Nefarious'].includes(grade)||!saved.boosted.includes(id)||balance()<coinCost)return {data:null,error:{message:'Cannot add second space'}};
   saved.secondBoosted.push(id);charged=true;window.ledgerRows.push({coins_delta:-coinCost});
  }
+ if(action==='reroll'){
+  const draws=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}'),row=draws[id];
+  let reroll_charged=false;
+  if(!saved.rerolls.includes(args.p_reroll_request)){
+   if(args.p_menu_version!==(row.menu_version??0))return {data:null,error:{message:'Task menu changed; refresh the game before rerolling'}};
+   if(args.p_expected_cost!==10||balance()<10)return {data:null,error:{message:'Not enough coins'}};
+   if(window.vaultNoNewReroll)return {data:null,error:{message:'No new eligible tasks; no coins spent'}};
+   const slots=saved.boosted.includes(id)?[2,5,6]:[1,3,4];
+   row.task_offers=row.task_offers.map(o=>slots.includes(o.slot)?{...o,title:o.slot===6?'Put away paper':'Fresh task '+o.slot}:o);
+   row.menu_version=(row.menu_version??0)+1;saved.rerolls.push(args.p_reroll_request);reroll_charged=true;
+   localStorage.setItem('mock-vault-draws',JSON.stringify(draws));localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
+   window.ledgerRows.push({coins_delta:-10});if(window.vaultFailNextReroll){window.vaultFailNextReroll=false;return {data:null,error:{message:'connection dropped after save'}};}
+  }
+  return {data:{won:saved.won,boosted:saved.boosted,second_boosted:saved.secondBoosted,rewards:saved.rewards,balance:balance(),coin_cost:coinCost,reroll_cost:10,menu_version:row.menu_version,reroll_charged,task_offers:row.task_offers},error:null};
+ }
  if((action==='task1'||action==='task2')&&!(action==='task1'?saved.boosted:saved.secondBoosted).includes(id)){
-  const slot=action==='task1'?1:2,offer=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers?.find(o=>o.slot===slot);
-  if(!offer||slot===2&&!saved.boosted.includes(id))return {data:null,error:{message:'Unavailable task'}};
-  (slot===1?saved.boosted:saved.secondBoosted).push(id);saved.taskRedeemed.push(id+':'+slot);
+  const row=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id];
+  if((args.p_menu_version??0)!==(row?.menu_version??0))return {data:null,error:{message:'Task menu changed; refresh the game before confirming a task'}};
+  const slot=args.p_offer_slot??(action==='task1'?1:2),offer=row?.task_offers?.find(o=>o.slot===slot);
+  const allowed=action==='task2'?[2,5,6]:['Nefarious','Diabolical'].includes(grade)?[1,3,4]:[1,2,3];
+  if(window.vaultStaleOffer===slot||!offer||!allowed.includes(slot)||action==='task2'&&!saved.boosted.includes(id))return {data:null,error:{message:'Unavailable task'}};
+  (action==='task1'?saved.boosted:saved.secondBoosted).push(id);saved.taskRedeemed.push(id+':'+slot);
   const earned=offer.difficulty==='tiny'?2:5;saved.taskEarned+=earned;window.ledgerRows.push({coins_delta:earned});task_redeemed=true;
  }
  if(action==='claim'&&!saved.won.includes(id)){
@@ -99,7 +166,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   saved.won.push(id);saved.rewards[id]=reward;awarded=true;window.ledgerRows.push({coins_delta:reward});
  }
  localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
- return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),coin_cost:coinCost,charged,awarded,task_redeemed,task_offers:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers??[]},error:null};
+ return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),coin_cost:coinCost,reroll_cost:10,menu_version:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.menu_version??0,charged,awarded,task_redeemed,task_offers:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers??[]},error:null};
 }if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
@@ -1041,7 +1108,13 @@ assert.equal(await page.locator('#vault-task-title').innerText(),'Brush teeth');
 await page.locator('#vault-task-unlock').click();assert.match(await page.locator('#vault-confirm-text').innerText(),/Brush teeth/);
 await page.locator('#vault-confirm-cancel').click();assert.equal(await vaultCells.count(),14);
 const beforeTask=Number((await page.locator('#vault-balance').innerText()).split(' ')[0]);
+assert.deepEqual(await page.locator('#vault-task-options button').evaluateAll(ns=>ns.map(n=>n.dataset.offerSlot)),['1','3','4']);
+await page.evaluate(()=>{window.vaultStaleOffer=1;});
 await page.locator('#vault-task-unlock').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-status').textContent.includes('Task unlock not confirmed'));
+assert.equal(await vaultCells.count(),14);
+await page.locator('#vault-task-unlock-slot-3').click();assert.match(await page.locator('#vault-confirm-text').innerText(),/Clear desk/);
+await page.locator('#vault-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#vault-task-title').textContent==='Wash dishes'&&!document.querySelector('#vault-task-unlock').disabled);
 assert.equal(await vaultCells.count(),15);assert.match(await page.locator('#vault-reward').innerText(),/\+1/);
 assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+2);
@@ -1051,9 +1124,22 @@ assert.equal(await page.locator('#play-task-location').inputValue(),'Williamsbur
 await page.locator('#play-task-location').selectOption('Florence');await page.locator('#open-gem-vault').click();
 await page.waitForFunction(()=>!document.querySelector('#vault-task-unlock').disabled);
 assert.equal(await page.locator('#vault-task-title').innerText(),'Wash dishes');
-await page.locator('#vault-task-unlock').click();await page.locator('#vault-confirm-buy').click();
+assert.deepEqual(await page.locator('#vault-task-options button').evaluateAll(ns=>ns.map(n=>n.dataset.offerSlot)),['2','5','6']);
+await page.evaluate(()=>{window.vaultNoNewReroll=true;});
+await page.locator('#vault-task-reroll').click();assert.match(await page.locator('#vault-confirm-text').innerText(),/Spend 10 coins/);
+await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-status').textContent.includes('No new eligible tasks'));
+assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+2);
+await page.evaluate(()=>{window.vaultNoNewReroll=false;window.vaultFailNextReroll=true;});
+await page.locator('#vault-task-reroll').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-status').textContent.includes('Retry to recover'));
+await page.locator('#vault-task-reroll').click();await page.locator('#vault-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#vault-task-title').textContent==='Fresh task 2');
+assert.equal(await vaultCells.count(),15);assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+2-10);
+await page.locator('#vault-task-unlock-slot-6').click();assert.match(await page.locator('#vault-confirm-text').innerText(),/Put away paper/);
+await page.locator('#vault-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#vault-task-offer').hidden&&document.querySelector('#vault-board').children.length===16);
-assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+7);
+assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+7-10);
 assert.equal(await page.locator('#vault-boost').isDisabled(),true);
 await page.locator('#back-gem-vault').click();
 // Cipher: deterministic source selection in this mock only, actual tap UI.
@@ -1440,6 +1526,78 @@ await page.locator('#signin').click();
 await page.waitForFunction(()=>document.querySelector('#game:not(.hidden)')!==null && document.querySelector('#tasks .task strong')?.textContent==='Open task');
 assert.ok((await page.evaluate(()=>window.taskSelectCalls))>tasksBeforeAuth,'Sign-in fetches a fresh authenticated task snapshot');
 
+// Hidden Pictures integrates its own authenticated server receipt; no art
+// or title is rendered until the puzzle is genuinely solved.
+await page.locator('#tab-play').click();await page.locator('#open-nonogram').click();
+await page.waitForFunction(()=>!document.querySelector('#nonogram-new').disabled);
+await page.locator('#nonogram-new').click();
+await page.locator('#nonogram-board button.ng-cell').first().waitFor();
+const ngCells=page.locator('#nonogram-board button.ng-cell');
+assert.equal(await ngCells.count(),256);
+assert.ok(await ngCells.evaluateAll(all=>all.every(n=>!n.style.getPropertyValue('--ng-color'))),'No answer colors in puzzle DOM');
+assert.equal(await page.locator('#nonogram-title').isVisible(),false);
+const ngState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mock-nonogram-'+window.authUser.id)));
+const firstNg=await ngState();
+
+assert.equal(firstNg.balance,500,'First picture free');
+await ngCells.nth(0).click();
+assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1');
+await page.locator('#nonogram-modes button[data-mode="2"]').click();
+await ngCells.nth(1).click();assert.equal(await ngCells.nth(1).getAttribute('data-mark'),'2');
+await page.locator('#nonogram-undo').click();assert.equal(await ngCells.nth(1).getAttribute('data-mark'),'0');
+await page.locator('#nonogram-restart').click();assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'0');
+await page.locator('#nonogram-undo').click();assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1');
+await page.locator('#nonogram-modes button[data-mode="1"]').click();
+// A physical pointer swipe is a single undo transaction.
+await ngCells.nth(16).scrollIntoViewIfNeeded();
+const ngStart=await ngCells.nth(16).boundingBox(),ngEnd=await ngCells.nth(19).boundingBox();
+await page.mouse.move(ngStart.x+ngStart.width/2,ngStart.y+ngStart.height/2);await page.mouse.down();
+await page.mouse.move(ngEnd.x+ngEnd.width/2,ngEnd.y+ngEnd.height/2,{steps:8});await page.mouse.up();
+assert.deepEqual(await ngCells.evaluateAll(all=>all.slice(16,20).map(n=>n.dataset.mark)),['1','1','1','1']);
+await page.locator('#nonogram-undo').click();assert.deepEqual(await ngCells.evaluateAll(all=>all.slice(16,20).map(n=>n.dataset.mark)),['0','0','0','0']);
+if(viewport.width<500){
+ assert.ok(await page.locator('#nonogram-board').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Fitted nonogram stays within phone viewport');
+ await page.locator('#nonogram-size').click();assert.ok(await ngCells.first().evaluate(n=>n.getBoundingClientRect().width>=30),'Larger accessible cells');
+ await page.locator('#nonogram-modes button[data-mode="3"]').click();
+ await page.locator('#nonogram-size').click();
+}
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-nonogram').click();
+await ngCells.first().waitFor();assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1','Owner progress resumes after reload');
+// Opening a replacement menu is not itself a spend or abandonment.
+await page.locator('#nonogram-new').click();
+await page.locator('#nonogram-menu').waitFor();
+assert.equal(await (await ngState()).balance,500);
+assert.equal((await ngState()).instance_id,firstNg.instance_id);
+await page.locator('#nonogram-close-menu').click();
+assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1');
+await page.locator('#nonogram-new').click();
+await page.evaluate(()=>{window.mockNgLoseReroll=true;});
+await page.locator('#nonogram-task-reroll').click();
+await page.locator('#nonogram-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('Connection dropped'));
+assert.equal((await ngState()).balance,490);
+await page.locator('#nonogram-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('refreshed'));
+assert.equal((await ngState()).balance,490,'Reroll retry charged only once');
+await page.getByRole('button',{name:/Fill water bottle/}).click();
+await page.locator('#nonogram-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('New picture unlocked'));
+assert.equal(await page.evaluate(()=>window.mockNonogramLastTask),3,'Chose third task, not first');
+assert.equal((await ngState()).balance,492);
+assert.notEqual((await ngState()).instance_id,firstNg.instance_id);
+await page.evaluate(async()=>{
+ const st=JSON.parse(localStorage.getItem('mock-nonogram-'+window.authUser.id));
+ const {loadPictureGrids,binaryPictureMask}=await import(location.origin+'/js/picture-grid.js');
+ const image=(await loadPictureGrids({categories:[st.category]})).find(g=>g.id===st.picture_id);
+ const mask=binaryPictureMask(image),cells=document.querySelectorAll('#nonogram-board button.ng-cell');
+ for(let i=0;i<mask.length;i++)if(mask[i])cells[i].click();
+});
+await page.waitForFunction(()=>document.querySelector('#nonogram-reward').textContent.includes('+1 coin'));
+assert.ok(await page.locator('#nonogram-title').isVisible());
+assert.ok(await ngCells.evaluateAll(g=>g.some(n=>n.style.getPropertyValue('--ng-color'))));
+assert.equal((await ngState()).balance,493);
+assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Nonogram never uses unrelated daily Play claims');
+await page.locator('#back-nonogram').click();await page.locator('#tab-tasks').click();
 assert.deepEqual(errors,[]);
 // Cancel only dismisses this form; Complete persists the entered note.
 const taskToComplete=page.locator('#tasks .task').filter({hasText:'Open task'});
