@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {easternHistoryStamp,recentConversationMessages} from '../supabase/functions/kae-chat/history-context.js';
+import {easternHistoryStamp,recentConversationMessages,stripHistoryStamps} from '../supabase/functions/kae-chat/history-context.js';
 
 const item=(role,content,created_at)=>({role,content,created_at});
 
@@ -81,7 +81,7 @@ test('history is bounded to the last 12 entries without reordering roles',()=>{
 
 test('deployed episodic policy remains distinct from persistent memory and current user message',()=>{
  const source=readFileSync(new URL('../supabase/functions/kae-chat/index.ts',import.meta.url),'utf8');
- assert.match(source,/import \{ recentConversationMessages, compactRecentTaskActivity, explicitlyResumesOlderTopic \} from "\.\/history-context\.js";/);
+ assert.match(source,/import \{ recentConversationMessages, compactRecentTaskActivity, explicitlyResumesOlderTopic, stripHistoryStamps \} from "\.\/history-context\.js";/);
  assert.match(source,/const historyMessages=recentConversationMessages\(recent,12,\{/);
  assert.match(source,/maxAgeHours:48,maxChars:6500/);
  assert.match(source,/explicitlyResumesOlderTopic\(message\)/);
@@ -98,4 +98,30 @@ test('deployed episodic policy remains distinct from persistent memory and curre
  assert.match(source,/role:"user",content:mode==="chat"\?\(turn\?\.content\?\?message\)/);
  assert.match(source,/\.from\("mochi_messages"\)\.insert\(entries\)/);
  assert.match(source,/db\.auth\.getUser\(token\)/);
+});
+
+test('Kae cannot echo one or many history stamps into stored or displayed dialogue',()=>{
+ assert.equal(stripHistoryStamps('[12/29 08:49] [12/29 08:46] [12/29 08:44] *Kae is quiet.*'),'*Kae is quiet.*');
+ assert.equal(stripHistoryStamps('  [12/29 08:49]\n[12/29 08:46]\n*Quiet.*'),'*Quiet.*');
+ assert.equal(stripHistoryStamps('[12/29 08:49]'),'');
+ assert.equal(stripHistoryStamps(null),'');
+ for(const ordinary of ['It is 08:49.','[A pause] I shall consider it.','I found [12/29 08:49] in the notes.','[12/99 88:99] Unrelated text.']){
+  assert.equal(stripHistoryStamps(ordinary),ordinary);
+ }
+ const source=readFileSync(new URL('../supabase/functions/kae-chat/index.ts',import.meta.url),'utf8');
+ assert.match(source,/Beehive automatically adds these markers from message metadata/);
+ assert.match(source,/Never start your reply with a timestamp marker/);
+ assert.match(source,/const answer=stripHistoryStamps\(result\?\.choices\?\.\[0\]\?\.message\?\.content\)\.trim\(\);/);
+ assert.match(source,/content:answer\.slice\(0,4000\)/);
+ assert.match(source,/return reply\(\{reply:answer\.slice\(0,4000\)\}\)/);
+});
+
+test('existing echoes are removed only from assistant context before the authentic timestamp is applied',()=>{
+ const old='[12/29 08:49] [12/29 08:46] [12/29 08:44] *Kae is quiet.*';
+ const source=[item('mochi',old,'2026-12-29T13:52:31Z'),item('user','[12/29 07:00] My own note','2026-12-29T13:53:00Z')];
+ assert.deepEqual(recentConversationMessages(source),[
+  {role:'assistant',content:'[12/29 08:52] *Kae is quiet.*'},
+  {role:'user',content:'[12/29 08:53] [12/29 07:00] My own note'}
+ ]);
+ assert.equal(source[0].content,old,'Saved dialogue remains untouched');
 });
