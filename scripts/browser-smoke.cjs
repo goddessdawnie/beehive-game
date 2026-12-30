@@ -147,6 +147,18 @@ await page.waitForFunction(()=>document.querySelector('#coins')?.textContent==='
 assert.equal(await page.locator('#coinledger').textContent(),'25 earned · 14 spent','Totals include ledger debits and care spending');
 assert.equal(await page.evaluate(()=>window.tableReads.reward_ledger||0),0,'No historical reward rows are downloaded');
 assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='reward_ledger_totals').length),1,'Initial full refresh fetches one aggregate');
+// Picture grids are infrastructure, not a new game or startup dependency.
+const pictureCatalog=await page.evaluate(async()=>{
+ const m=await import(location.origin+'/js/picture-grid.js');
+ const grids=await m.loadPictureGrids();
+ const ready=m.selectPictureGrids(grids,{nonogramReady:true});
+ const first=ready[0];
+ return {total:grids.length,ready:ready.length,pixels:m.decodePictureGrid(first).length,solved:m.analyzeBinaryNonogram(first).status};
+});
+assert.ok(pictureCatalog.total>=70&&pictureCatalog.ready>=50,'Static picture catalog loads in browser');
+assert.equal(pictureCatalog.pixels,256);
+assert.equal(pictureCatalog.solved,'solved');
+
 
 // A real chamber click refreshes its blurb, never Chat or navigation.
 await page.waitForFunction(()=>document.querySelector('#kae-ambient')?.textContent==='Fixture chamber blurb 1');

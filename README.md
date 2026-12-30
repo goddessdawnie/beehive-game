@@ -30,6 +30,8 @@ Use Supabase RPCs for transitions with reward, inventory or recurrence side effe
 - **Gem Vault** (`gem-vault`): a gem-sorting puzzle with on-demand solvable boards, selectable difficulties, and undo/restart. Extra compartments cost Beehive coins; unassisted higher-difficulty wins earn more than assisted wins. Board issuance, purchases and win rewards are verified server-side.
 - **Kae’s Secret Correspondence** (`cryptogram`): substitution cryptograms with locally encoded quotations, original messages and optionally fresh DeepSeek-written content. One coin per distinct decoded message, with no hint penalty. A small minority reveal optional quests that can be dismissed, added to tasks, or completed for the normal task reward plus an immediate-completion bonus where eligible. Generation has bounded AI budgets and local fallback.
 
+The [shared picture grid library](docs/picture-grid-library.md) supplies reusable, licensed, deterministic color grids and binary nonogram certification for future games and pattern tools. It is infrastructure, not an installed game.
+
 The puzzle games are ad-free; coins are part of the shared Beehive economy, not real-money purchases.
 
 The repository includes automated database/regression tests, native PostgreSQL overlap and authenticated HTTP checks, and mocked mobile/desktop browser smoke tests. Real signed-in Android acceptance remains complementary to CI.
