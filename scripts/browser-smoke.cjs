@@ -2010,10 +2010,16 @@ for(const theme of ['light','dark']){
  assert.notEqual(await page.locator('#pp-tray .pp-empty').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(181, 139, 69)',theme+' empty slot must not be gold');
  const dot=await page.locator('#pp-board .pp-cell[data-state=locked]').first().evaluate(n=>({shadow:getComputedStyle(n).boxShadow,bg:getComputedStyle(n).backgroundColor,dot:getComputedStyle(n,'::after').backgroundColor}));
  assert.deepEqual(dot,{shadow:'none',bg:'rgba(0, 0, 0, 0)',dot:'rgb(119, 51, 153)'},theme+' unboxed dot');
+ const outline=await page.locator('#pp-board .pp-cell[data-state=open]').first().evaluate(n=>({border:getComputedStyle(n,'::after').borderTopColor,shadow:getComputedStyle(n,'::after').boxShadow}));
+ assert.deepEqual(outline,{border:'rgb(119, 51, 153)',shadow:'none'},theme+' accessible outline uses true paint color with no black box');
+
 }
 
 await page.locator('#pp-supply button.pp-bucket').first().click();
 assert.equal(await page.locator('#pp-board .pp-cell[data-match="true"]').count(),32);
+const match=await page.locator('#pp-board .pp-cell[data-match=true]').first().evaluate(n=>({border:getComputedStyle(n,'::after').borderTopColor,bg:getComputedStyle(n,'::after').backgroundColor}));
+assert.deepEqual(match,{border:'rgb(119, 51, 153)',bg:'rgb(119, 51, 153)'},'selected outline highlights in actual paint color');
+
 await page.locator('#pp-board .pp-cell').nth(223).click(); // locked row above frontier; snap to 239
 await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell[data-state="filled"]').length===18);
 const ppState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mock-pixel-paint-'+window.authUser.id)));

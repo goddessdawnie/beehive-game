@@ -1,5 +1,5 @@
 // Display helpers (the authoritative generator and moves live in PostgreSQL).
-import {decodePictureGrid,validatePictureGrid} from './picture-grid.js?v=20261231-pixel-paint2';
+import {decodePictureGrid,validatePictureGrid} from './picture-grid.js?v=20261231-pixel-paint3';
 export function paintPicture(grid,size){
  validatePictureGrid(grid);
  if(![16,32].includes(size)||![16,32].includes(grid.width)||grid.width!==grid.height)throw Error('Unsupported picture');

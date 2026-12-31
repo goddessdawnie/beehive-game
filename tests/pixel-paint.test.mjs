@@ -30,10 +30,31 @@ test('server paint: deterministic certified witness, exact supply conservation, 
  const db=new PGlite(),owner=randomUUID(),other=randomUUID();
  const q=async(sql,params=[])=> (await db.query(sql,params)).rows;
  try{
-  await initializeFixture(db,owner,other);
+  let legacy;
+  await initializeFixture(db,owner,other,{beforeMigration:async(c,path)=>{
+   if(!path.includes('pixel_paint_regions'))return;
+   await c.query('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values($1,0,100,now())',[other]);
+   await c.query("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+   const draw=(await c.query("select public.pixel_paint('new',null,0,16,null,null,'Florence',null,null,null,null) v")).rows[0].v;
+   await c.query("select public.pixel_paint('park',$1,$2,16,$3,null,'Florence',null,null,null,null)",[draw.instance_id,draw.version,draw.columns.find(c=>c[0])[0].id]);
+   legacy=(await c.query('select to_jsonb(p) v from bee.pixel_paint_progress p where owner_id=$1',[other])).rows[0].v;
+  }});
+  const unchanged=(await q('select to_jsonb(p) v from bee.pixel_paint_progress p where owner_id=$1',[other]))[0].v;
+  assert.deepEqual(unchanged,legacy,'applying the migration preserves active legacy board exactly');
+  const upgraded=(await q("select public.pixel_paint('restart',$1,$2,16,null,null,'Florence',null,null,null,null) v",[legacy.instance_id,legacy.version]))[0].v;
+  assert.equal(upgraded.instance_id,legacy.instance_id);assert.equal(upgraded.version,legacy.version+1);
+  assert.equal(upgraded.tray.length,0);assert.ok(upgraded.columns.flat().filter(b=>!b.masked).every(b=>b.rules===2));
+
   const grid=(await q("select grid from bee.picture_grid_library where picture_id='beehive-kae-portrait-v1'"))[0].grid;
   assert.equal(grid.width,32);assert.equal(grid.height,32);assert.equal(grid.rows.length,32);
   const gen=async(seed,size,g=grid)=>(await q('select bee.pixel_paint_generate($1::jsonb,$2,$3) v',[JSON.stringify(g),size,seed]))[0].v;
+  // Through an already-painted same-color bridge, but never across a different color.
+  const cc=Array(16).fill(2);for(const i of [0,4,8,12])cc[i]=1;
+  const ff=Array(16).fill(false);ff[8]=true;ff[4]=true;
+  const spread=(await q('select bee.pixel_paint_spread($1,$2,4,13,16) v',[cc,ff]))[0].v;
+  assert.ok(spread.includes(1),'paint passes through painted bridge');
+  assert.ok(!spread.includes(5)&&!spread.includes(10)&&!spread.includes(14),'paint does not consume filled or differently colored cells');
+  assert.equal((await q('select cardinality(bee.pixel_paint_spread($1,$2,4,13,2)) v',[cc,ff]))[0].v,2);
   for(const size of [16,32]){
    const a=await gen('test',size),b=await gen('test',size);
    assert.deepEqual(a,b);
@@ -74,24 +95,30 @@ test('server paint: deterministic certified witness, exact supply conservation, 
   const retry=await call('buy',pre,{cost:50});assert.equal(retry.balance,150);assert.equal(retry.overflow.length,1);
   assert.equal(state.overflow[0].id,witness[0].id);
   state=await call('pour',state,{bucket:witness[0].id,target:witness[0].target});
-  assert.equal(state.overflow.length,0,'temporary slot vanishes when exact paint is used');
+  const rem=state.overflow.find(b=>b.id===witness[0].id);
+  assert.equal(state.overflow.length,rem?1:0,'overflow survives only while the pooled paint remains');
+  assert.ok(!rem||rem.amount<head.amount);
   state=await call('restart',state);
   assert.equal(state.instance_id,pre.instance_id);assert.equal(state.tray.length,0);assert.equal(state.overflow.length,0);assert.equal(state.balance,150);
   assert.ok(!state.filled.some(Boolean));
   const p=paintPicture(grid,16);
+  let peak=0;
   for(const move of witness){
-   const top=state.columns[move.column][0];assert.equal(top.id,move.id);
+   const top=move.source==='tray'?state.tray.find(b=>b.id===move.id):state.columns[move.column][0];
+   assert.equal(top?.id,move.id);
    assert.ok(paintFrontier(state.filled,16,move.target-1));
    assert.equal(top.color,p.colors[move.target-1]);
    state=await call('pour',state,{bucket:move.id,target:move.target});
-   assert.equal(state.tray.length,0,'witness never needs tray space');
+   peak=Math.max(peak,state.tray.length);
+   assert.ok(state.tray.length<=4,'verified witness always leaves spare tray capacity');
    assert.equal(state.stuck,null);
   }
+  assert.ok(peak>=2,'Kae witness actually uses the tray, not just zero-pressure pours');
   assert.equal(state.solved,true);assert.equal(state.balance,151);assert.equal(state.filled.filter(Boolean).length,256);
   assert.equal((await call('status')).balance,151);
   const next=await call('new',state,{size:32});assert.equal(next.width,32);assert.notEqual(next.picture_id,state.picture_id);assert.equal(next.seen_count,2);
   assert.equal((await call('new',state)).instance_id,next.instance_id,'stale next request does not deal another board');
   await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
-  assert.equal((await call('status')).instance_id,null);
+  assert.equal((await call('status')).instance_id,legacy.instance_id,'another owner retains their own board only');
  }finally{await db.close();}
 });
