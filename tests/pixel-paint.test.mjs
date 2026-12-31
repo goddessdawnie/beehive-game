@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
-import {paintPicture,paintFrontier,nearestPaintTarget} from '../js/pixel-paint.js';
+import {paintPicture,paintFrontier,paintNeedsContrast,nearestPaintTarget} from '../js/pixel-paint.js';
 
 test('paint frontier exposes only bottom two rows and orthogonal neighbors',()=>{
  const f=Array(16).fill(false);
@@ -13,6 +13,10 @@ test('paint frontier exposes only bottom two rows and orthogonal neighbors',()=>
  const grid={width:16,height:16,version:1,palette:[null,'#223344'],rows:Array(16).fill('0000000011111111')};
  const p=paintPicture(grid,32);assert.equal(p.colors.length,1024);
  assert.deepEqual(p.colors.slice(0,32),Array(16).fill(0).concat(Array(16).fill(1)));
+});
+test('dark canvas preserves pigment with contrast only when needed',()=>{
+ for(const c of ['#000000','#0d0b0f','#252331','#26354c'])assert.equal(paintNeedsContrast(c),true,c);
+ for(const c of ['#c9bda8','#ffe4a0','#ffffff'])assert.equal(paintNeedsContrast(c),false,c);
 });
 test('paint tap snaps only to nearest accessible matching color',()=>{
  const f=Array(16).fill(false),colors=Array(16).fill(0);
@@ -139,6 +143,7 @@ test('server paint: deterministic certified witness, exact supply conservation, 
   const generated=(await q('select bee.pixel_paint_generate_v3($1,32,$2,true) v',[JSON.stringify(grid),'certified-links']))[0].v;
   const linked=generated.supply.flat().filter(b=>b.partner);assert.ok(linked.length>=4);
   const positions=generated.supply.flatMap((c,col)=>c.map((b,row)=>({...b,col,row})));
+  assert.ok(positions.filter(b=>b.partner).every(b=>Math.abs(positions.find(x=>x.id===b.partner).col-b.col)===1),'linked partners are always in adjacent columns');
   assert.ok(positions.some(b=>b.partner&&positions.find(x=>x.id===b.partner).row!==b.row),'some pairs are unequally buried');
   const total=generated.supply.flat().reduce((a,b)=>a+b.amount,0);assert.equal(total,generated.colors.length);
   await q("insert into bee.pixel_paint_seen(owner_id,picture_id) values($1,'beehive-kae-portrait-v1')",[linkOwner]);

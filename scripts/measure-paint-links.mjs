@@ -66,6 +66,8 @@ try{
  for(const [label,boards] of portraitOnly?[['portraits',fresh]]:[['v2',old],['links',fresh]]){
   let rows=[];
   for(const {picture_id,h,g} of boards){
+   const positions=g.supply.flatMap((c,col)=>c.map(b=>({...b,col})));
+   if(positions.some(b=>b.partner&&Math.abs(positions.find(p=>p.id===b.partner).col-b.col)!==1))throw Error('Non-adjacent link '+picture_id);
    const witness=play(g,1,true);if(witness.rescues)throw Error('Witness overflow');
    const random=Array.from({length:30},(_,i)=>play(g,i+27));
    rows.push({picture_id,h,width:g.width??h,peak:witness.peak,pairs:witness.pairs,buried:witness.buried,buckets:g.supply.flat().length,totalRescues:random.reduce((s,x)=>s+x.rescues,0),withRescue:random.filter(x=>x.rescues>0).length,max:Math.max(...random.map(x=>x.rescues))});

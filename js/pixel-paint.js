@@ -1,5 +1,5 @@
 // Display helpers (the authoritative generator and moves live in PostgreSQL).
-import {decodePictureGrid,validatePictureGrid} from './picture-grid.js?v=20261231-pixel-paint4';
+import {decodePictureGrid,validatePictureGrid} from './picture-grid.js?v=20261231-pixel-paint5';
 export function paintPicture(grid,size,playColors=null,artColors=null){
  validatePictureGrid(grid);
  if(![12,16,24,32].includes(size)||!((grid.width===grid.height&&[16,32].includes(grid.width))||(grid.width===24&&grid.height===32)||(grid.width===12&&grid.height===16)))throw Error('Unsupported picture');
@@ -20,6 +20,15 @@ export function paintFrontier(f,size,i){
 export function paintInk(hex){
  const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
  return .299*r+.587*g+.114*b>145?'#171222':'#fff';
+}
+
+// A contrast edge keeps the actual pigment distinguishable from the dark board.
+export function paintNeedsContrast(hex){
+ const lum=value=>[1,3,5].map(i=>parseInt(value.slice(i,i+2),16)/255)
+  .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+  .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+ const a=lum(hex),b=lum('#252331');
+ return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)<3;
 }
 
 // A finger need not land precisely on a tiny matching frontier cell.
