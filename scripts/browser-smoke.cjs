@@ -74,6 +74,14 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   if(action==='pour'){
    const t=args.p_target-1,slot=st.columns.findIndex(c=>c[0]?.id===args.p_bucket);
    const tray=st.tray.findIndex(b=>b.id===args.p_bucket),over=st.overflow.findIndex(b=>b.id===args.p_bucket);
+   if(st.testLinked&&slot>=0&&st.columns[slot][0].partner){
+    const first=st.columns[slot][0],otherSlot=st.columns.findIndex(c=>c[0]?.id===first.partner);
+    if(otherSlot<0)return {data:null,error:{message:'Unbury partner'}};
+    st.columns[slot].shift();st.columns[otherSlot].shift();
+    const other={id:first.partner,color:3,amount:7};
+    st.tray.push(other);st.filled[t]=true;window.mockLinkedPour={bucket:args.p_bucket,target:args.p_target};st.version++;
+    localStorage.setItem(key,JSON.stringify(st));return {data:{...st,awarded:false,charged:false,task_redeemed:false,reroll_charged:false},error:null};
+   }
    if(t<0||st.filled[t])return {data:null,error:{message:'Invalid target'}};
    for(let i=t;i>=Math.max(0,t-17);i--)st.filled[i]=true;
    if(slot>=0)st.columns[slot]=[{id:10+st.version,color:1,amount:18}];
@@ -84,7 +92,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   if(action==='park'){
    const slot=st.columns.findIndex(c=>c[0]?.id===args.p_bucket);
    if(slot<0)return {data:null,error:{message:'Bad bucket'}};
-   const b=st.columns[slot][0];st.columns[slot]=[{id:10+st.version,color:1,amount:18}];
+   const b=st.columns[slot][0];if(st.testLinked)st.columns[slot].shift();else st.columns[slot]=[{id:10+st.version,color:1,amount:18}];
    if(st.tray.length<5)st.tray.push(b);else st.stuck=b;st.version++;
   }
   if(action==='prepare'&&st.stuck&&!st.pending_id){st.pending_id=crypto.randomUUID();st.task_offers=[{slot:1,title:'Wipe counter',difficulty:'tiny'},{slot:2,title:'Wash dishes',difficulty:'medium'},{slot:3,title:'Clear desk',difficulty:'tiny'}];st.version++;}
@@ -2049,6 +2057,53 @@ assert.equal((await ppState()).balance,503);
 assert.match(await page.locator('#pp-seen').textContent(),/Gathering more/);
 assert.ok((await page.evaluate(()=>window.pictureRefillCalls)).some(x=>x.game==='pixel-paint'));
 assert.equal(await page.locator('#pp-rescue').isHidden(),true);
+// Real UI: portrait, grouped play colors, blocked cross-depth link, one
+// combined drag/drop, independent leftover, and original shaded completion.
+await page.locator('#back-pixel-paint').click();
+await page.evaluate(()=>{
+ const k='mock-pixel-paint-'+window.authUser.id,s=JSON.parse(localStorage.getItem(k));
+ Object.assign(s,{testLinked:true,instance_id:crypto.randomUUID(),version:0,width:12,height:16,filled:Array(192).fill(false),
+ picture_grid:{id:'portrait-fixture',title:'Portrait',version:1,width:16,height:16,palette:[null,'#000000','#0d0b0f','#bd2020'],rows:Array(16).fill('1122330000000000')},
+ colors:Array.from({length:192},(_,i)=>i%12<6?1:3),
+ art_colors:Array.from({length:192},(_,i)=>i%12<6?2:3),
+ columns:[[{id:501,color:1,amount:5,partner:503,link:501}],[{id:502,color:3,amount:4},{id:503,color:3,amount:7,partner:501,link:501}],[],[]],tray:[],overflow:[],stuck:null,pending_id:null,solved:false});
+ localStorage.setItem(k,JSON.stringify(s));window.mockLinkedPour=null;
+});
+await page.locator('#open-pixel-paint').click();
+await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell').length===192);
+assert.equal(await page.locator('#pp-board').evaluate(n=>getComputedStyle(n).aspectRatio),'12 / 16');
+const pairA=page.locator('#pp-supply button[data-bucket="501"]');
+assert.equal(await pairA.getAttribute('aria-disabled'),'true');
+assert.equal(await page.locator('#pp-supply [data-link="501"]').count(),2);
+assert.equal(await page.locator('#pp-supply .pp-links line').count(),1);
+// Unbury the second column, then both linked heads are selectable.
+await page.locator('#pp-supply button[data-bucket="502"]').click();
+await page.locator('#pp-park').click();
+await page.waitForFunction(()=>document.querySelector('#pp-supply button[data-bucket="503"]'));
+assert.equal(await pairA.getAttribute('aria-disabled'),'false');
+await pairA.click();
+assert.equal(await page.locator('#pp-supply button[aria-pressed=true][data-link="501"]').count(),2);
+assert.equal(await page.locator('#pp-board .pp-cell[data-match=true]').count(),24);
+const target=page.locator('#pp-board .pp-cell').nth(190);
+await pairA.scrollIntoViewIfNeeded();await target.scrollIntoViewIfNeeded();
+const from=await pairA.boundingBox(),to=await target.boundingBox(),x=from.x+from.width/2,y=from.y+from.height/2,dx=to.x+to.width/2,dy=to.y+to.height/2;
+if(viewport.width<600){
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:(x+dx)/2,y:(y+dy)/2}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:dx,y:dy}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();
+}else{
+ await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(dx,dy,{steps:8});await page.mouse.up();
+}
+await page.waitForFunction(()=>window.mockLinkedPour!==null);
+assert.equal((await page.evaluate(()=>window.mockLinkedPour)).target,191);
+assert.equal(await page.locator('#pp-supply [data-link="501"]').count(),0);
+assert.equal(await page.locator('#pp-tray [data-bucket="503"]').getAttribute('data-link'),null);
+await page.locator('#back-pixel-paint').click();
+await page.evaluate(()=>{const k='mock-pixel-paint-'+window.authUser.id,s=JSON.parse(localStorage.getItem(k));s.filled=Array(192).fill(true);s.solved=true;localStorage.setItem(k,JSON.stringify(s));});
+await page.locator('#open-pixel-paint').click();
+await page.waitForFunction(()=>document.querySelector('#pp-board')?.dataset.solved==='true'&&getComputedStyle(document.querySelector('#pp-board .pp-cell')).backgroundColor==='rgb(13, 11, 15)');
 await page.locator('#back-pixel-paint').click();await page.locator('#tab-tasks').click();
 // The nonogram reload restores the default Today filter; reestablish the
 // preceding authentication scenario's Anytime task selection.

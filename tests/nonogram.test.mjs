@@ -105,7 +105,7 @@ test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, st
   await initializeFixture(db,owner,other);
   const sqlCatalog=await q('select picture_id,category,mask from bee.nonogram_catalog');
   assert.equal(sqlCatalog.length,catalog.length);
-  assert.equal((await q('select count(*)::int n from bee.picture_grid_library'))[0].n,74);
+  assert.equal((await q('select count(*)::int n from bee.picture_grid_library'))[0].n,82);
   for(const row of sqlCatalog){
    assert.equal(row.category,map.get(row.picture_id).category);
    assert.equal(row.mask,nonogramPuzzle(map.get(row.picture_id)).proof);
