@@ -2013,13 +2013,15 @@ assert.equal(await page.locator('#pp-tray .pp-empty').count(),5);
 // Real dark theme previously replaced all active paint buttons with gold.
 for(const theme of ['light','dark']){
  await page.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
+ assert.equal(await page.locator('#pp-board').evaluate(n=>getComputedStyle(n).backgroundColor),theme==='dark'?'rgb(37, 35, 49)':'rgb(247, 245, 240)',theme+' board canvas');
  const actual=await page.locator('#pp-supply button.pp-bucket').first().evaluate(n=>getComputedStyle(n).backgroundColor);
  assert.equal(actual,'rgb(119, 51, 153)',theme+' bucket exact color');
  assert.notEqual(await page.locator('#pp-tray .pp-empty').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(181, 139, 69)',theme+' empty slot must not be gold');
  const dot=await page.locator('#pp-board .pp-cell[data-state=locked]').first().evaluate(n=>({shadow:getComputedStyle(n).boxShadow,bg:getComputedStyle(n).backgroundColor,dot:getComputedStyle(n,'::after').backgroundColor}));
  assert.deepEqual(dot,{shadow:'none',bg:'rgba(0, 0, 0, 0)',dot:'rgb(119, 51, 153)'},theme+' unboxed dot');
  const outline=await page.locator('#pp-board .pp-cell[data-state=open]').first().evaluate(n=>({border:getComputedStyle(n,'::after').borderTopColor,shadow:getComputedStyle(n,'::after').boxShadow}));
- assert.deepEqual(outline,{border:'rgb(119, 51, 153)',shadow:'none'},theme+' accessible outline uses true paint color with no black box');
+ assert.equal(outline.border,'rgb(119, 51, 153)',theme+' actual paint outline');
+ assert.equal(outline.shadow==='none',theme==='light',theme+' dark pigment contrasting edge only on dark canvas');
 
 }
 
@@ -2072,6 +2074,8 @@ await page.evaluate(()=>{
 await page.locator('#open-pixel-paint').click();
 await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell').length===192);
 assert.equal(await page.locator('#pp-board').evaluate(n=>getComputedStyle(n).aspectRatio),'12 / 16');
+const blackDot=await page.locator('#pp-board .pp-cell[data-state=locked]').first().evaluate(n=>({color:getComputedStyle(n,'::after').backgroundColor,shadow:getComputedStyle(n,'::after').boxShadow,state:n.dataset.lowContrast}));
+assert.equal(blackDot.color,'rgb(0, 0, 0)');assert.equal(blackDot.state,'true');assert.notEqual(blackDot.shadow,'none','black dot has a light contrast ring');
 const pairA=page.locator('#pp-supply button[data-bucket="501"]');
 assert.equal(await pairA.getAttribute('aria-disabled'),'true');
 assert.equal(await page.locator('#pp-supply [data-link="501"]').count(),2);

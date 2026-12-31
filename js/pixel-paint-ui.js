@@ -1,6 +1,6 @@
-import {paintPicture,paintFrontier,paintInk,nearestPaintTarget} from './pixel-paint.js?v=20261231-pixel-paint4';
-import {createPicturePoolRefill} from './picture-grid.js?v=20261231-pixel-paint4';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-pixel-paint4';
+import {paintPicture,paintFrontier,paintInk,paintNeedsContrast,nearestPaintTarget} from './pixel-paint.js?v=20261231-pixel-paint5';
+import {createPicturePoolRefill} from './picture-grid.js?v=20261231-pixel-paint5';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-pixel-paint5';
 import {playTaskLocation} from './play-task-location.js';
 
 export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> 'Florence',storage=localStorage}){
@@ -101,7 +101,8 @@ export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> '
   board.style.setProperty('--pp-size',picture.size);board.style.setProperty('--pp-height',picture.height);
   for(let i=0;i<picture.colors.length;i++){
    const b=doc.createElement('button');b.type='button';b.className='pp-cell';b.dataset.cell=String(i);
-   b.style.setProperty('--pp-paint',picture.palette[picture.colors[i]]);b.style.setProperty('--pp-art',picture.palette[picture.artColors[i]]);b.tabIndex=i===picture.colors.length-1?0:-1;
+   const pigment=picture.palette[picture.colors[i]];
+   b.style.setProperty('--pp-paint',pigment);b.dataset.lowContrast=String(paintNeedsContrast(pigment));b.style.setProperty('--pp-art',picture.palette[picture.artColors[i]]);b.tabIndex=i===picture.colors.length-1?0:-1;
    b.onclick=()=>pourAt(i);
    b.onkeydown=e=>{
     const w=picture.size,x=i%w,y=Math.floor(i/w);

@@ -66,3 +66,5 @@ at most five tray positions together with linked remnants and deliberately parke
 choose which lane to uncover and where to pour. Ice, hammer crates, keys,
 and cannons remain future mechanics. Existing progress is untouched until
 an explicit new picture or restart, and rewards are unchanged.
+
+Dark mode uses a dark playing canvas, with a subtle high-contrast edge for only low-contrast paint. New linked pairs occupy adjacent supply columns, potentially at different depths; pair numbers identify matching partners even offscreen. Existing boards retain their exact supplies.

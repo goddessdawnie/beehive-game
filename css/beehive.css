@@ -281,3 +281,11 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .pp-drag-ghost span{min-width:38px;min-height:32px;border:2px solid #eee;border-radius:7px;display:grid;place-items:center;font-weight:800;padding:3px}
 #pp-overflow-pending{display:flex;gap:6px;max-width:180px}
 #pp-overflow-pending .pp-bucket{min-width:60px}
+
+/* Dark playing canvas; keep pigments exact rather than lightening near-black.
+   A contrast ring follows only the low-contrast dot or accessible outline;
+   the finished artwork has no added border. */
+:root[data-theme="dark"] #pp-board{background:#252331}
+:root[data-theme="dark"] #pp-board .pp-cell[data-low-contrast=true][data-state=locked]::after{box-shadow:0 0 0 1px #b8b1c1}
+:root[data-theme="dark"] #pp-board .pp-cell[data-low-contrast=true][data-state=open]:not([data-match=true])::after{box-shadow:0 0 0 1px #b8b1c1,inset 0 0 0 1px #b8b1c1}
+:root[data-theme="dark"] #pp-board:not([data-solved=true]) .pp-cell[data-low-contrast=true][data-state=filled]{box-shadow:inset 0 0 0 1px #b8b1c140}
