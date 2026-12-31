@@ -8,7 +8,7 @@ function fixture(){
  const focus=[],scroll=[];
  const doc={activeElement:null,createElement:tag=>new Node(tag)};
  class Node{
-  constructor(tag){this.ownerDocument=doc;this.tagName=tag.toUpperCase();this.children=[];this.parentNode=null;this.attributes={};this.dataset={};this.disabled=false;this.hidden=false;this.textContent='';}
+  constructor(tag){this.ownerDocument=doc;this.tagName=tag.toUpperCase();this.children=[];this.parentNode=null;this.attributes={};this.dataset={};this.disabled=false;this.hidden=false;this.textContent='';this.listeners={};}
   append(...nodes){for(const n of nodes){if(n.parentNode)n.parentNode.children=n.parentNode.children.filter(c=>c!==n);n.parentNode=this;this.children.push(n);}}
   replaceChildren(...nodes){for(const n of this.children)n.parentNode=null;this.children=[];this.append(...nodes);}
   get isConnected(){return this===doc.root||!!this.parentNode?.isConnected;}
@@ -17,7 +17,9 @@ function fixture(){
   getAttribute(k){return this.attributes[k];}
   focus(opts){doc.activeElement=this;focus.push([this.id,opts]);}
   scrollIntoView(opts){scroll.push([this.id,opts]);}
+  addEventListener(type,fn){this.listeners[type]=fn;}
   click(){if(!this.disabled&&!this.hidden)this.onclick?.();}
+  contains(n){return n===this||this.children.some(c=>c.contains(n));}
  }
  doc.root=doc.createElement('div');doc.root.id='fixture-root';
  const byId=id=>{const find=n=>n.id===id?n:n.children.map(find).find(Boolean);return find(doc.root);};
@@ -106,4 +108,30 @@ test('stale or hidden task menus, coin and reroll retain exact safe confirmation
  assert.equal(group.parentNode,doc.root);
  byId('test-confirm-buy').click();byId('test-confirm-buy').click();
  assert.deepEqual(actions.confirmed,[['reroll',null]]);
+});
+
+test('touch release selects without a synthesized click and rejects scrolling or cancelled gestures',()=>{
+ const {doc,paint,byId,actions}=fixture();
+ const button=byId('test-task-unlock-slot-4');
+ const finger=(x=100,y=100,id=1)=>({identifier:id,clientX:x,clientY:y});
+ doc.elementFromPoint=()=>button;
+ const start=(touches=[finger()])=>button.listeners.touchstart({touches});
+ const end=(changedTouches=[finger()],touches=[])=>{
+  let prevented=false;
+  button.listeners.touchend({changedTouches,touches,cancelable:true,preventDefault(){prevented=true;}});
+  return prevented;
+ };
+ start();button.listeners.touchmove({touches:[finger(100,130)]});assert.equal(end([finger(100,130)]),false);
+ start();button.listeners.touchcancel({});assert.equal(end(),false);
+ start([finger(),finger(105,105,2)]);assert.equal(end(),false);
+ start();doc.elementFromPoint=()=>doc.root;assert.equal(end(),false);
+ doc.elementFromPoint=()=>button;
+ assert.deepEqual(actions.selected,[]);
+ start();assert.equal(end(),true,'Cancel the compatibility click after a valid touch');
+ assert.deepEqual(actions.selected,[4]);assert.deepEqual(actions.confirmed,[]);
+ button.click();assert.deepEqual(actions.selected,[4],'Duplicate click cannot select or commit again');
+ byId('test-confirm-cancel').click();
+ start();paint({disabled:true,pending:true});assert.equal(end(),false);
+ assert.match(byId('test-task-caption').textContent,/updating/);
+ assert.deepEqual(actions.selected,[4]);assert.deepEqual(actions.confirmed,[]);
 });

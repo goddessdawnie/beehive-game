@@ -194,6 +194,14 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .play-task-choice + .play-task-choice {border-top:1px solid #b68a3840}
 .play-task-offer strong {overflow-wrap:anywhere}
 .play-task-offer button {min-height:43px;margin:3px 0 0}
+.play-task-offer button,.play-task-reroll,.play-task-confirm button {touch-action:manipulation}
+.play-task-choice button:disabled:not([aria-expanded="true"]) {opacity:.65;cursor:default}
+@media(hover:none){
+ .play-task-choice button:hover {background:#f8d978}
+ :root[data-theme="dark"] .play-task-choice button:hover:not(.chamber-tap):not(.hive-logo){background:#b58b45}
+}
+.play-task-choice button[aria-expanded="true"]{font-weight:700;outline:2px solid currentColor;outline-offset:-4px}
+
 
 /* Kae's Hidden Pictures: fit mode keeps the complete 16x16 grid on screen.
    Larger cells open a scrollable board with explicit Pan mode. */

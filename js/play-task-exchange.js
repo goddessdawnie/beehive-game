@@ -56,7 +56,37 @@ export function createPlayTaskExchangeUI({root,prefix,onTask,onCancel,onConfirm,
    button.dataset.offerSlot=String(o.slot);
    button.setAttribute('aria-label','I completed '+o.title+' · unlock');
    button.setAttribute('aria-controls',confirmBox.id);button.setAttribute('aria-expanded','false');
-   button.onclick=()=>{if(!button.disabled&&!offerBox.hidden){trigger=button;onTask(o.slot);}};
+   // A touch browser may synthesize hover without dispatching the click.
+   // Select on a completed stationary touch as well as ordinary click/keyboard.
+   // Only selection is handled here; the distinct Confirm button still commits.
+   const activate=()=>{
+    if(button.disabled||offerBox.hidden||!button.isConnected)return;
+    trigger=button;onTask(o.slot);
+   };
+   let touch=null;
+   const nearby=t=>touch&&Math.hypot(t.clientX-touch.x,t.clientY-touch.y)<=10;
+   button.addEventListener('touchstart',event=>{
+    const t=event.touches[0];
+    touch=!button.disabled&&event.touches.length===1?{id:t.identifier,x:t.clientX,y:t.clientY,time:performance.now()}:null;
+   },{passive:true});
+   button.addEventListener('touchmove',event=>{
+    if(!touch)return;
+    const t=Array.from(event.touches).find(t=>t.identifier===touch.id);
+    if(event.touches.length!==1||!t||!nearby(t))touch=null;
+   },{passive:true});
+   button.addEventListener('touchcancel',()=>{touch=null;},{passive:true});
+   button.addEventListener('touchend',event=>{
+    if(!touch)return;
+    const t=Array.from(event.changedTouches).find(t=>t.identifier===touch.id);
+    const tap=t&&event.touches.length===0&&nearby(t)&&performance.now()-touch.time<700&&
+     event.cancelable&&button.contains(doc.elementFromPoint(t.clientX,t.clientY));
+    touch=null;
+    if(!tap||button.disabled||offerBox.hidden||!button.isConnected)return;
+    // Prevent the synthetic click from following the touch onto a newly
+    // revealed control. Scrolling, cancelled and multi-touch never select.
+    event.preventDefault();activate();
+   },{passive:false});
+   button.onclick=activate;
    row.append(size,title,button);
    return {row,button,offer:o};
   });
@@ -82,7 +112,7 @@ export function createPlayTaskExchangeUI({root,prefix,onTask,onCancel,onConfirm,
   const selected=choices.find(o=>o.slot===selectedSlot)??(choices.length===1&&!offers?choices[0]:null);
   const offerShown=choices.length>0&&canUnlock,taskConfirmation=confirmation==='task',rerollConfirmation=confirmation==='reroll';
   offerBox.hidden=!offerShown;
-  caption.textContent=captionText+(choices.length>1?' · choose one task':'');
+  caption.textContent=captionText+(choices.length>1?' · choose one task':'')+(pending?' · updating…':'');
   renderOffers(choices);
   const selectedRow=taskConfirmation&&offerShown&&selected?rows.find(r=>r.offer.slot===selected.slot):null;
   for(const item of rows){

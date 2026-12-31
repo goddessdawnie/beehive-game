@@ -210,7 +210,7 @@ if(table==='activity_catalog'){
 }
 let single=false,patch=null,matchId=null;const chain=new Proxy({}, {get(_,key){if(key==='then')return (resolve)=>{if(table==='tasks'){window.taskSelectCalls++;if(patch&&matchId)Object.assign(window.taskRows.find(t=>t.id===matchId)||{},patch)}resolve({data:table==='beehive_timers'?window.timerRows:table==='beehive_games'?window.registryRows:table==='tasks'?window.taskRows:table==='activity_catalog'?window.catalogRows:table==='kae_inventory'?window.inventoryRows:table==='mochi_messages'?window.chatRows:table==='pet_state'?{name:'Kae',comfort_value:100,care_points:window.mockCarePoints}:single?null:[],error:table==='beehive_games'&&window.registryError?{message:'offline'}:null,count:table==='tasks'?window.taskRows.length:null});};return (...args)=>{if(key==='select')window.tableReads[table]=(window.tableReads[table]||0)+1;if(key==='update')patch=args[0];if(key==='insert'&&table==='tasks'){window.taskInserts.push(args[0]);}if(key==='eq'&&args[0]==='id')matchId=args[1];if(key==='maybeSingle'||key==='single')single=true;return chain;}}});return chain;}})};`;
 for(const viewport of [{width:393,height:851},{width:1280,height:900}]){
-const ctx=await browser.newContext({viewport,serviceWorkers:'block'});const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+const ctx=await browser.newContext({viewport,hasTouch:viewport.width<500,serviceWorkers:'block'});const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
 // Pre-existing one-slot Android calibration must migrate without touching actual inventory.
 await page.addInitScript(()=>localStorage.setItem('beehive:cushion-layout:v1:2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b',JSON.stringify({left:29,bottom:11,width:47,height:15})));
 await page.addInitScript(()=>{
@@ -237,6 +237,30 @@ const verifyAdjacentConfirmation=async(prefix,slot,title)=>{
  assert.deepEqual(geometry,{slot:String(slot),expanded:'true',parent:true,focused:true,role:'group',fullyVisible:true},'One selection reveals a fully visible adjacent confirmation and safe group focus');
  assert.ok((await page.locator('#'+prefix+'-confirm-text').innerText()).includes(title),'Exact chosen task is named');
  assert.equal(await page.locator('#'+prefix+'-confirm-buy').isEnabled(),true);
+};
+// Exercise actual touch input, not a desktop mouse in a narrow viewport.
+const touchSelect=async selector=>{
+ const target=page.locator(selector);
+ if(viewport.width>=500){await target.click();return;}
+ await target.scrollIntoViewIfNeeded();
+ // Model the reported hover-only first tap: suppress the compatibility
+ // click. A stationary touch release must still open confirmation.
+ await target.evaluate(n=>n.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();},{capture:true,once:true}));
+ await target.tap();
+};
+const touchScrollOffer=async selector=>{
+ if(viewport.width>=500)return;
+ const target=page.locator(selector);
+ await target.scrollIntoViewIfNeeded();
+ const b=await target.boundingBox(),x=b.x+b.width/2,y=b.y+b.height/2;
+ const cdp=await ctx.newCDPSession(page);
+ try{
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-32}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-65}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ }finally{await cdp.detach();}
+ assert.equal(await target.getAttribute('aria-expanded'),'false','Scrolling over task does not select it');
 };
 const narrowConfirm=async()=>{if(viewport.width<500)await page.setViewportSize({width:360,height:640});};
 const restoreConfirmViewport=async()=>{if(viewport.width<500)await page.setViewportSize(viewport);};
@@ -1250,7 +1274,8 @@ assert.equal(await confirmationScrolls('vault'),firstVaultScrolls+1,'Routine ref
 await page.locator('#vault-confirm-cancel').click();assert.equal(await vaultCells.count(),14);
 assert.deepEqual(await exchangeCalls('gem_vault'),vaultBeforeSelection,'Cancel changes no task or coin state');
 assert.equal(await page.evaluate(()=>document.activeElement.id),'vault-task-unlock','Keyboard focus returns to first offer');
-await page.locator('#vault-task-unlock-slot-4').click();
+await touchScrollOffer('#vault-task-unlock-slot-4');
+await touchSelect('#vault-task-unlock-slot-4');
 await verifyAdjacentConfirmation('vault',4,'Fold laundry');
 assert.deepEqual(await exchangeCalls('gem_vault'),vaultBeforeSelection,'Third selection makes no mutation');
 await page.locator('#vault-confirm-cancel').click();
@@ -1854,7 +1879,8 @@ await page.locator('#nonogram-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('refreshed'));
 assert.equal((await ngState()).balance,490,'Reroll retry charged only once');
 const ngBeforeThirdConfirm=await exchangeCalls('nonogram');
-await page.getByRole('button',{name:/Fill water bottle/}).click();
+await touchScrollOffer('#nonogram-task-unlock-slot-3');
+await touchSelect('#nonogram-task-unlock-slot-3');
 await verifyAdjacentConfirmation('nonogram',3,'Fill water bottle');
 assert.deepEqual(await exchangeCalls('nonogram'),ngBeforeThirdConfirm,'Third selection is also locally confirmed before any mutation');
 await page.evaluate(()=>{const b=document.querySelector('#nonogram-confirm-buy');b.click();b.click();});
