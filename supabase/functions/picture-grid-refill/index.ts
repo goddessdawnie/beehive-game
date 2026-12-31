@@ -17,7 +17,7 @@ Deno.serve(async(req:Request)=>{
   const parts:Uint8Array[]=[];let size=0;
   for(;;){const {done,value}=await stream.read();if(done)break;size+=value.length;if(size>512){await stream.cancel();return reply({error:"Invalid request"},400);}parts.push(value);}
   let body;try{body=JSON.parse(await new Blob(parts).text());}catch{return reply({error:"Invalid request"},400);}
-  if(body?.game!=="nonogram")return reply({error:"Unsupported picture game"},400);
+  if(!["nonogram","pixel-paint"].includes(body?.game))return reply({error:"Unsupported picture game"},400);
   const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
   const {data:lease,error}=await admin.rpc("picture_grid_reserve_refill",{p_owner:user.id,p_game:body.game});
   if(error)return reply({error:"Could not check picture supply"},503);

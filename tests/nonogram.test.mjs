@@ -105,7 +105,7 @@ test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, st
   await initializeFixture(db,owner,other);
   const sqlCatalog=await q('select picture_id,category,mask from bee.nonogram_catalog');
   assert.equal(sqlCatalog.length,catalog.length);
-  assert.equal((await q('select count(*)::int n from bee.picture_grid_library'))[0].n,73);
+  assert.equal((await q('select count(*)::int n from bee.picture_grid_library'))[0].n,74);
   for(const row of sqlCatalog){
    assert.equal(row.category,map.get(row.picture_id).category);
    assert.equal(row.mask,nonogramPuzzle(map.get(row.picture_id)).proof);
@@ -204,7 +204,7 @@ test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, st
   assert.equal((await q("select count(*)::int n from bee.play_task_offers where owner_id=$1 and game_key='nonogram' and completed_task_id is not null",[owner]))[0].n,1);
   assert.equal((await q("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'nonogram_win:%'",[owner]))[0].n,2);
   const games=(await q("select bee.read($1,'games','',null,25,0) v",[owner]))[0].v;
-  assert.equal(games.length,9);assert.ok(games.some(g=>g.game_key==='nonogram'&&g.enabled));
+  assert.equal(games.length,10);assert.ok(games.some(g=>g.game_key==='nonogram'&&g.enabled));
   await q("select bee.command($1,$2,'game.set',$3::jsonb)",[owner,randomUUID(),JSON.stringify({game_key:'nonogram',enabled:false})]);
   assert.equal((await q("select bee.read($1,'games','',null,25,0) v",[owner]))[0].v.find(g=>g.game_key==='nonogram').enabled,false);
   assert.equal((await q("select bee.read($1,'games','',null,25,0) v",[other]))[0].v.find(g=>g.game_key==='nonogram').enabled,true);
