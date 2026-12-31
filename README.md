@@ -32,7 +32,7 @@ Use Supabase RPCs for transitions with reward, inventory or recurrence side effe
 
 - **Nonograms** (`nonogram`): solve certified binary picture puzzles, reveal full-color pixel art, and earn one coin per first distinct solution. First picture free; subsequent pictures unlock for 50 coins or a selected real task. Free undo/restart, owner-scoped progress and server-verified receipts.
 
-The [shared Play Task Exchange](docs/play-task-exchange.md) offers up to three eligible tasks for an unlock, with an optional 10-coin reroll when alternative tasks are available. The [shared picture grid library](docs/picture-grid-library.md) supplies reusable, licensed, deterministic color grids and binary nonogram certification for this game and future games and pattern tools.
+The [shared Play Task Exchange](docs/play-task-exchange.md) offers up to three eligible tasks for an unlock, with an optional 10-coin reroll when alternative tasks are available. The [shared picture grid library](docs/picture-grid-library.md) supplies reusable, licensed, deterministic color grids and binary nonogram certification for this game and future games and pattern tools. Dealing the last unseen picture triggers a bounded background refill of the shared library, without an AI call.
 
 The puzzle games are ad-free; coins are part of the shared Beehive economy, not real-money purchases.
 

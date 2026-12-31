@@ -1,7 +1,11 @@
 # Shared picture grids (v1)
 
-A small, static, game-independent picture catalog and pure JavaScript helpers in
-`js/picture-grid.js`. No Supabase rows, AI calls, startup fetch, or original PNGs are needed for the grid library itself. Nonograms are its first game consumer: a compact server-side mask catalog validates puzzle unlocks and rewards, while the static grid supplies clues and the color reveal.
+A game-independent picture catalog and pure JavaScript helpers in
+`js/picture-grid.js`. Bundled starter grids remain available offline; the shared
+private database library stores those starters and all newly harvested grids.
+Nonograms are the first game consumer: a compact certified mask catalog
+validates unlocks and rewards, while the full shared grid supplies colors and clues.
+No startup fetch, paid AI call, or retained original PNG is required.
 
 ## Asset contract
 
@@ -75,9 +79,10 @@ dataset revision `bf78f8c8cbafa6d07718111a94d41e2dd79ddaa7`, marked synthetic
 AI-generated and licensed [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 Each record retains the original dataset row ID, caption and subject tag.
 The palette has been simplified to at most eight foreground colors; the
-transparent background is preserved. A finite starter sample is intentional;
-do not download the entire million-image dataset or treat its size as a
-guarantee of puzzle quality. No runtime dependency on the external service.
+transparent background is preserved. Do not download the entire dataset or
+treat its size as a guarantee of puzzle quality. Existing stored pictures play
+without an external dependency. A bounded background importer replenishes the
+shared library only when a game has dealt its last unseen picture.
 
 To extend the catalog, curate permissively licensed native pixel art or your
 own authored assets, convert reviewed sources to a JSON array of objects with
@@ -88,7 +93,41 @@ This command replaces output category files rather than appending; include
 the complete intended selection when regenerating a catalog, or merge reviewed
 records by stable ID and run validation. Source data and licensing details
 should be retained in the new grid records; avoid downloading assets at runtime.
-The bundled catalog is static JSON and can be extended incrementally for non-rewarded consumers without a database migration. New reward-bearing nonogram pictures also need their stable picture ID, category and certified binary mask registered in the private server catalog; verify exact asset parity in tests.
+The bundled assets remain static fallback data. All new reward-bearing
+nonogram pictures are published atomically to the shared library and certified
+mask catalog by the trusted importer; do not insert client-authored proofs.
+
+## Automatic shared replenishment
+
+- Game controllers call the shared `createPicturePoolRefill` helper after
+  receiving authoritative counts and a current instance. Exactly when a game
+  deals its last unseen picture, it requests a nonblocking refill; there is no
+  wait for that picture's solve. The browser can continue playing or close.
+- The authenticated `picture-grid-refill` Edge Function reserves a single
+  database lease only if the game adapter confirms the owner has no unseen
+  pictures. It harvests a page of 100 metadata rows from the pinned train
+  split, admits an ordinary-subject allowlist, fetches at most 32 native
+  16×16 images in waves of four, and accepts up to 12 per attempt. No user
+  context, auth token or paid AI requests leave the project. The source
+  revision, exact host/path, PNG dimensions/encoding, byte limits, mask
+  density, palette, and unique forced-line solvability are checked. A stable
+  source cursor and duplicate ID/silhouette checks prevent replaying the
+  same picture. The importer saves only compact grids, not PNGs or logs.
+- The server stores each accepted grid and its certified proof atomically.
+  A single bounded cursor/lease row prevents concurrent imports and imposes
+  a one-minute cooldown on empty/failed attempts; failed transport does not
+  consume the source cursor. If a refill is delayed, new-picture actions
+  preserve the current instance and do not offer/charge tasks or coins for
+  a repeat. The next status or draw sees the expanded catalog.
+- Future games can fetch a full grid or keyset-page metadata with the
+  authenticated `picture_grid_read` RPC (`p_id`, or `p_category`,
+  `p_after`, `p_limit`). It includes starter and harvested images. Generic
+  refill registration must add that game's authoritative unseen check;
+  nonogram is the first supported adapter. Keep each game's entitlement,
+  reward rules and eligibility independent.
+- Nonogram receipts carry the selected stored grid; old static receipts
+  still load from the original assets. Replenishment consumes one bounded
+  free server invocation per exhausted batch and no extra coin/task cost.
 
 Deferred by Dawn: user-facing upload/resize/color simplifier, private
 personal grid saving, additional puzzle games, and printable diamond-dot/cross-stitch/

@@ -29,6 +29,18 @@ export async function testNonogramNative(a,b,observer,blocked){
  const ledger=(await observer.query('select coins_delta from public.reward_ledger where owner_id=$1 order by coins_delta',[owner])).rows.map(r=>r.coins_delta);
  assert.deepEqual(ledger,[-50,-10,1,2,200]);
  assert.equal((await observer.query("select count(*)::int n from bee.play_task_offers where owner_id=$1 and completed_task_id is not null",[owner])).rows[0].n,1);
+ // Disposable fixture only: pretend the owner dealt every starter image.
+ await a.query("insert into bee.nonogram_seen(owner_id,picture_id,last_seen) select $1,picture_id,1000 from bee.nonogram_catalog on conflict do nothing",[owner]);
+ await a.query('begin');await a.query('set local role service_role');
+ await b.query('begin');await b.query('set local role service_role');
+ const reserved=(await a.query('select public.picture_grid_reserve_refill($1,$2) v',[owner,'nonogram'])).rows[0].v;
+ assert.equal(reserved.reserved,true);
+ const pending=b.query('select public.picture_grid_reserve_refill($1,$2) v',[owner,'nonogram']);pending.catch(()=>{});
+ await blocked(observer,b,a);await a.query('commit');
+ assert.equal((await pending).rows[0].v.reserved,false,'Concurrent refill attempts share one lease');await b.query('commit');
+ await a.query('begin');await a.query('set local role service_role');
+ assert.equal((await a.query('select public.picture_grid_finish_refill($1,$2::jsonb,false) v',[reserved.token,'[]'])).rows[0].v.accepted,true);
+ await a.query('commit');
  console.log('PASS native Nonogram draw, claim, reroll, selected task and coin unlock concurrency');
 }
 
@@ -42,6 +54,12 @@ export async function testNonogramRest(db,request){
  assert.ok((await request('rpc/nonogram',null,body('status'))).status>=400);
  assert.equal((await call('status')).instance_id,null);
  const first=await call('prepare');assert.equal(first.balance,50);assert.equal(first.coin_cost,50);
+ assert.equal(first.picture_grid.id,first.picture_id);
+ assert.deepEqual((await request('rpc/picture_grid_read',owner,{p_id:first.picture_id})).data,first.picture_grid);
+ assert.ok((await request('rpc/picture_grid_read',null,{p_id:first.picture_id})).status>=400);
+ assert.ok((await request('rpc/picture_grid_reserve_refill',owner,{p_owner:owner,p_game:'nonogram'})).status>=400);
+ assert.ok((await request('picture_grid_library',owner,undefined,{'Accept-Profile':'bee'})).status>=400);
+
  assert.equal((await request('rpc/nonogram',other,body('status'))).data.instance_id,null);
  const menu=await call('prepare',first.instance_id);
  const stale=await request('rpc/nonogram',owner,body('buy',menu.pending_id,{p_expected_cost:5}));assert.ok(stale.status>=400);
