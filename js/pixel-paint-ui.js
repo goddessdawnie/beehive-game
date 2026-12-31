@@ -1,6 +1,6 @@
-import {paintPicture,paintFrontier,paintInk,nearestPaintTarget} from './pixel-paint.js?v=20261231-pixel-paint2';
-import {createPicturePoolRefill} from './picture-grid.js?v=20261231-pixel-paint2';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-pixel-paint2';
+import {paintPicture,paintFrontier,paintInk,nearestPaintTarget} from './pixel-paint.js?v=20261231-pixel-paint3';
+import {createPicturePoolRefill} from './picture-grid.js?v=20261231-pixel-paint3';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-pixel-paint3';
 import {playTaskLocation} from './play-task-location.js';
 
 export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> 'Florence',storage=localStorage}){
