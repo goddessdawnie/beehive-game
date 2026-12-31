@@ -1,15 +1,17 @@
-import {loadPictureGrids,PICTURE_GRID_CATEGORIES} from './picture-grid.js';
-import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20261231-task-touch1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-task-touch1';
+import {loadPictureGrids,PICTURE_GRID_CATEGORIES,validatePictureGrid,createPicturePoolRefill} from './picture-grid.js?v=20261231-picture-refill1';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20261231-picture-refill1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-picture-refill1';
 import {playTaskLocation} from './play-task-location.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storage=localStorage,loadGrids=loadPictureGrids}){
+export function createNonogramUI({el,request,requestRefill,taskLocation=()=> 'Florence',storage=localStorage,loadGrids=loadPictureGrids}){
  const grid=el('nonogram-board'), doc=grid.ownerDocument;
  let owner=null,generation=0,receipt=null,puzzle=null,marks='',baseline='',history=[],mode=1,large=false,
   busy=false,opened=false,menu=false,confirmation=null,selectedSlot=null,nodes=[],rowClueNodes=[],columnClueNodes=[],stroke=null,
   message='',warning='',rerollRequest=null,syncFailed=false;
  const cache=new Map();
+ const refill=createPicturePoolRefill({request:requestRefill});
+ const maybeRefill=()=>refill.consider({owner,game:'nonogram',instance:receipt?.instance_id,visited:receipt?.seen_count,total:receipt?.catalog_count});
  const key=()=> 'beehive.nonogram.v1.'+owner;
  const exchange=createPlayTaskExchangeUI({root:el('nonogram-exchange'),prefix:'nonogram',
   onTask:slot=>{if(!busy&&receipt?.pending_id){selectedSlot=slot;confirmation='task';paint();}},
@@ -36,7 +38,7 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
  }
  function setOwner(who){
   if(owner===who)return;
-  generation++;owner=who;receipt=null;puzzle=null;marks='';baseline='';history=[];mode=1;large=false;
+  generation++;refill.reset();owner=who;receipt=null;puzzle=null;marks='';baseline='';history=[];mode=1;large=false;
   busy=false;opened=false;menu=false;confirmation=null;selectedSlot=null;nodes=[];rowClueNodes=[];columnClueNodes=[];stroke=null;
   message='';warning='';rerollRequest=null;syncFailed=false;grid.replaceChildren();exchange.clear();paint();
   if(who&&!el('play-nonogram').classList.contains('hidden'))void open();
@@ -44,6 +46,11 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
  async function getPuzzle(data){
   const cat=data.category;
   if(!UUID.test(data.instance_id)||!PICTURE_GRID_CATEGORIES.includes(cat)||typeof data.picture_id!=='string')throw Error('Invalid picture receipt');
+  if(data.picture_grid){
+   const g=validatePictureGrid(data.picture_grid);
+   if(g.id!==data.picture_id||g.category!==cat||g.width!==16||g.height!==16||g.binaryNonogram!=='solved')throw Error('Invalid stored picture');
+   return nonogramPuzzle(g);
+  }
   if(!cache.has(cat))cache.set(cat,loadGrids({categories:[cat]}).catch(e=>{cache.delete(cat);throw e;}));
   const chosen=(await cache.get(cat)).find(g=>g.id===data.picture_id);
   if(!chosen||chosen.width!==16||chosen.height!==16||chosen.binaryNonogram!=='solved')throw Error('Picture data unavailable; try refreshing.');
@@ -134,7 +141,7 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
   el('nonogram-title').textContent=finished?puzzle.title:'';
   el('nonogram-title').hidden=!finished;
   el('nonogram-progress').textContent=puzzle?(finished?'Picture complete!':Array.from(marks).filter((m,i)=>m!=='0'&&m!==baseline[i]).length+' / '+marks.length+' cells marked'):'';
-  el('nonogram-seen').textContent=receipt?.catalog_count?receipt.seen_count+' / '+receipt.catalog_count+' pictures visited':'';
+  el('nonogram-seen').textContent=receipt?.catalog_count?receipt.seen_count+' / '+receipt.catalog_count+' pictures visited'+(receipt.seen_count>=receipt.catalog_count?' · Gathering more pictures…':''):'';
   el('nonogram-reward').textContent=finished?(receipt?.solved?(message||'Picture revealed!'):'Picture revealed · reward sync pending'):'';
   el('nonogram-undo').disabled=!history.length||busy||finished;
   el('nonogram-restart').disabled=!puzzle||busy||finished||!played;
@@ -188,7 +195,7 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
    if(!data.pending_id){menu=false;confirmation=null;selectedSlot=null;}
    syncFailed=false;save();return true;
   }catch(err){if(token===generation){syncFailed=true;message=err?.message||'Could not connect. Try again.';}return false;}
-  finally{if(token===generation){busy=false;paint();}}
+  finally{if(token===generation){busy=false;paint();maybeRefill();}}
  }
  async function claim(){
   if(!puzzle||busy||receipt?.solved||!nonogramSolved(puzzle,marks))return;

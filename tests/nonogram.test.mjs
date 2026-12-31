@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
-import {analyzeBinaryNonogram} from '../js/picture-grid.js';
+import {analyzeBinaryNonogram,encodePictureGrid} from '../js/picture-grid.js';
 import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram,nonogramLineProgress,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from '../js/nonogram.js';
 
 const catalog=(await Promise.all((await readdir('assets/picture-grids')).filter(f=>f.endsWith('.json')).map(async f=>JSON.parse(await readFile('assets/picture-grids/'+f,'utf8'))))).flat().filter(g=>g.binaryNonogram==='solved');
@@ -96,7 +96,7 @@ test('fill/X/clear toggle and drag paint, validate local restore and cap history
  assert.deepEqual(restoreNonogram({instance:'id',marks,history:['000000','bad']},'id',6),{marks,history:['000000']});
  assert.equal(restoreNonogram({instance:'id',marks,history:Array(150).fill(marks)},'id',6).history.length,100);
 });
-test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, stale menu/quote, distinct win reward and bounded complete cycle',async()=>{
+test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, stale menu/quote, distinct win reward and automatic shared refill',async()=>{
  const db=new PGlite(),owner=randomUUID(),other=randomUUID();
  const q=async(sql,args=[])=>(await db.query(sql,args)).rows;
  const auth=async(who)=>{await db.exec('reset role');await q("select set_config('request.jwt.claim.sub',$1,false)",[who]);await db.exec('set role authenticated');};
@@ -105,6 +105,7 @@ test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, st
   await initializeFixture(db,owner,other);
   const sqlCatalog=await q('select picture_id,category,mask from bee.nonogram_catalog');
   assert.equal(sqlCatalog.length,catalog.length);
+  assert.equal((await q('select count(*)::int n from bee.picture_grid_library'))[0].n,73);
   for(const row of sqlCatalog){
    assert.equal(row.category,map.get(row.picture_id).category);
    assert.equal(row.mask,nonogramPuzzle(map.get(row.picture_id)).proof);
@@ -118,6 +119,9 @@ test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, st
   assert.equal((await call('status')).instance_id,null);
   assert.equal((await call('status')).balance,5000);
   const first=await call('prepare');
+  assert.deepEqual(first.picture_grid,map.get(first.picture_id));
+  assert.deepEqual((await q('select public.picture_grid_read($1) v',[first.picture_id]))[0].v,map.get(first.picture_id));
+  await assert.rejects(q('select public.picture_grid_reserve_refill($1,$2)',[owner,'nonogram']),/permission denied/);
   assert.ok(first.instance_id);assert.equal(first.seen_count,1);assert.equal(first.balance,5000);
   assert.equal(first.catalog_count,64);assert.equal(first.coin_cost,50);assert.equal(first.reroll_cost,10);
   assert.deepEqual(await call('prepare'),first,'First draw retry is free and stable');
@@ -163,14 +167,42 @@ test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, st
    assert.ok(!seen.has(current.picture_id),'Unseen first cycle');
    seen.add(current.picture_id);
   }
-  const repeat=await call('prepare',current.instance_id);
-  current=await call('buy',repeat.pending_id,{cost:50});
-  assert.equal(current.picture_id,first.picture_id,'Least recently played first');
-  assert.equal((await call('claim',current.instance_id,{marks:firstMask})).awarded,false,'Previously solved picture gives no second reward');
+  assert.equal(current.seen_count,current.catalog_count,'Last unseen picture is the refill trigger');
+  const beforeRefill=current.balance, oldInstance=current.instance_id;
+  await assert.rejects(call('prepare',oldInstance),/New pictures are being gathered/);
+  assert.equal((await call('status')).balance,beforeRefill,'Do not charge or present tasks for a repeat');
+  assert.equal((await call('status')).instance_id,oldInstance);
+  assert.equal((await call('status')).pending_id,null);
   await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");
-  assert.equal((await q('select count(*)::int n from bee.nonogram_seen where owner_id=$1',[owner]))[0].n,64);
+  await db.exec('set role service_role');
+  assert.equal((await q('select public.picture_grid_reserve_refill($1,$2) v',[other,'nonogram']))[0].v.reserved,false);
+  const lease=(await q('select public.picture_grid_reserve_refill($1,$2) v',[owner,'nonogram']))[0].v;
+  assert.equal(lease.reserved,true);assert.equal(lease.offset,2000);
+  assert.equal((await q('select public.picture_grid_reserve_refill($1,$2) v',[owner,'nonogram']))[0].v.reserved,false,'Only one import in flight');
+  const shape=encodePictureGrid({id:'atlas-0098765',title:'fixture square',category:'objects',tags:['fixture'],
+    width:16,height:16,palette:[null,'#6a4186'],cells:Array.from({length:256},(_,i)=>Number(i%16>=4&&i%16<12&&Math.floor(i/16)>=4&&Math.floor(i/16)<12)),
+    source:{collection:'pixel-art-atlas-1.4m',rowId:98765,license:'CC0-1.0',revision:'bf78f8c8cbafa6d07718111a94d41e2dd79ddaa7'},binaryNonogram:'solved'});
+  assert.equal(analyzeBinaryNonogram(shape).status,'solved');
+  const duplicate={...shape,id:'atlas-0098766',source:{...shape.source,rowId:98766}};
+  const bad={...shape,id:'atlas-0098767',source:{...shape.source,rowId:98767},rows:['bad']};
+  assert.equal((await q('select public.picture_grid_finish_refill($1,$2::jsonb,true) v',[randomUUID(),JSON.stringify([shape])]))[0].v.accepted,false);
+  assert.deepEqual((await q('select public.picture_grid_finish_refill($1,$2::jsonb,true) v',[lease.token,JSON.stringify([shape,duplicate,bad])]))[0].v,{accepted:true,inserted:1});
+  assert.equal((await q('select public.picture_grid_finish_refill($1,$2::jsonb,true) v',[lease.token,JSON.stringify([shape])]))[0].v.accepted,false);
+  await auth(owner);
+  assert.equal((await call('status')).catalog_count,65);
+  const renewed=await call('prepare',oldInstance);
+  current=await call('buy',renewed.pending_id,{cost:50});
+  assert.equal(current.picture_id,shape.id);assert.deepEqual(current.picture_grid,shape);
+  assert.equal(current.balance,beforeRefill-50);
+  assert.equal((await call('claim',current.instance_id,{marks:nonogramPuzzle(shape).proof})).awarded,true);
+  assert.equal((await call('claim',current.instance_id,{marks:nonogramPuzzle(shape).proof})).awarded,false);
+  assert.deepEqual((await q('select public.picture_grid_read($1) v',[shape.id]))[0].v,shape);
+  await auth(other);assert.deepEqual((await q('select public.picture_grid_read($1) v',[shape.id]))[0].v,shape,'Shared artwork available to another game/owner');
+  await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");
+  assert.equal((await q('select count(*)::int n from bee.nonogram_seen where owner_id=$1',[owner]))[0].n,65);
+  assert.equal((await q("select next_offset from bee.picture_grid_refill_state"))[0].next_offset,2100);
   assert.equal((await q("select count(*)::int n from bee.play_task_offers where owner_id=$1 and game_key='nonogram' and completed_task_id is not null",[owner]))[0].n,1);
-  assert.equal((await q("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'nonogram_win:%'",[owner]))[0].n,1);
+  assert.equal((await q("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'nonogram_win:%'",[owner]))[0].n,2);
   const games=(await q("select bee.read($1,'games','',null,25,0) v",[owner]))[0].v;
   assert.equal(games.length,9);assert.ok(games.some(g=>g.game_key==='nonogram'&&g.enabled));
   await q("select bee.command($1,$2,'game.set',$3::jsonb)",[owner,randomUUID(),JSON.stringify({game_key:'nonogram',enabled:false})]);

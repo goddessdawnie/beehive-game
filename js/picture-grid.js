@@ -219,3 +219,24 @@ export function selectPictureGrids(grids,{width,height,maxColors,nonogramReady=f
     (height===undefined||g.height===height)&&(maxColors===undefined||g.palette.length-1<=maxColors)&&
     (!nonogramReady||g.binaryNonogram==='solved'));
 }
+
+
+// Common game-independent trigger: when the last unseen picture is dealt,
+// request a refill in the background, never block the current board.
+// Each game's server adapter supplies its own authoritative visited/total.
+export function createPicturePoolRefill({request,now=Date.now,cooldown=60000}={}){
+ let last=null;
+ return {
+  consider({owner,game,instance,visited,total}){
+   if(!request||!owner||!game||!instance||!Number.isInteger(visited)||!Number.isInteger(total)||total<1||visited<total)return false;
+   const key=owner+':'+game+':'+instance,t=now();
+   if(last?.key===key&&t-last.time<cooldown)return false;
+   last={key,time:t};
+   // Catch rejected requests, including synchronous adapter errors. The
+   // first draw after a successful import obtains the latest total.
+   void Promise.resolve().then(()=>request({owner,game})).catch(()=>{});
+   return true;
+  },
+  reset(){last=null;}
+ };
+}

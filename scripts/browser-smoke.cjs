@@ -4,7 +4,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
 const root=process.cwd();const server=http.createServer((req,res)=>{const p=path.join(root,req.url==='/'?'index.html':req.url.split('?')[0]);try{res.setHeader('Content-Type',p.endsWith('.css')?'text/css':p.endsWith('.js')?'application/javascript':p.endsWith('.html')?'text/html':p.endsWith('.svg')?'image/svg+xml':p.endsWith('.png')?'image/png':p.endsWith('.webp')?'image/webp':p.endsWith('.jpg')?'image/jpeg':'application/octet-stream');res.end(fs.readFileSync(p));}catch{res.statusCode=404;res.end();}}).listen(0,'127.0.0.1');
 await new Promise(r=>server.once('listening',r));const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.BEE_BROWSER_EXECUTABLE?{executablePath:process.env.BEE_BROWSER_EXECUTABLE}:{})});
-const mock=`window.registryRows=[{game_key:'sudoku',enabled:false}];window.inventoryRows=[];window.registryError=false;window.timerRows=[];window.playClaimCount=0;window.playClaimCalls=0;window.cancelDuringSend=false;window.rewardPurchaseCalls=0;window.rpcCalls=[];window.exchangeMutations=[];window.ledgerRows=[{coins_delta:20},{coins_delta:5},{coins_delta:-4}];window.mockCarePoints=2;window.rewardTotalsError=false;window.taskSelectCalls=0;window.tableReads={};window.sleepRequests=[];window.sleepScenario='data';window.sleepRows=[{start_time:'2026-11-20T04:30:00Z',end_time:'2026-11-20T09:30:00Z',minutes_asleep:280,minutes_deep:70},{start_time:'2026-11-19T14:00:00Z',end_time:'2026-11-19T16:00:00Z',minutes_asleep:110,minutes_deep:30},{start_time:'2026-11-20T17:00:00Z',end_time:'2026-11-20T18:00:00Z',minutes_asleep:50,minutes_deep:10}];
+const mock=`window.registryRows=[{game_key:'sudoku',enabled:false}];window.inventoryRows=[];window.registryError=false;window.timerRows=[];window.playClaimCount=0;window.playClaimCalls=0;window.cancelDuringSend=false;window.rewardPurchaseCalls=0;window.rpcCalls=[];window.exchangeMutations=[];window.pictureRefillCalls=[];window.ledgerRows=[{coins_delta:20},{coins_delta:5},{coins_delta:-4}];window.mockCarePoints=2;window.rewardTotalsError=false;window.taskSelectCalls=0;window.tableReads={};window.sleepRequests=[];window.sleepScenario='data';window.sleepRows=[{start_time:'2026-11-20T04:30:00Z',end_time:'2026-11-20T09:30:00Z',minutes_asleep:280,minutes_deep:70},{start_time:'2026-11-19T14:00:00Z',end_time:'2026-11-19T16:00:00Z',minutes_asleep:110,minutes_deep:30},{start_time:'2026-11-20T17:00:00Z',end_time:'2026-11-20T18:00:00Z',minutes_asleep:50,minutes_deep:10}];
 const initialVault=JSON.parse(localStorage.getItem('mock-gem-vault')||'{"won":[],"boosted":[]}');
 window.ledgerRows.push(...initialVault.won.map(id=>({coins_delta:initialVault.rewards?.[id]??1})),...initialVault.boosted.map(()=>({coins_delta:-5})),...(initialVault.secondBoosted??[]).map(()=>({coins_delta:-5})));
 const testEarned=Number(localStorage.getItem('mock-vault-test-earned')||0);if(testEarned)window.ledgerRows.push({coins_delta:testEarned});
@@ -55,6 +55,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
     return {data,error:null};
    }
   }
+  if(name==='picture-grid-refill'){window.pictureRefillCalls.push(body);return {data:{started:true},error:null};}
   if(name==='kaedoku-achievement'){const {validateGenerated}=await import(location.origin+'/js/kaedoku-generate.js');const r=validateGenerated(body.n,body.layout,body.solution);if(!r)return {data:null,error:{message:'Invalid generated solution'}};const awarded=!window.kaedokuClaims.includes(r.id);window.kaedokuClaims.push(r.id);return {data:{coins:r.tier==='fiendish'?5:2,awarded},error:null};}
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
@@ -69,7 +70,8 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  const {loadPictureGrids,binaryPictureMask}=await import(location.origin+'/js/picture-grid.js');
  const all=(await loadPictureGrids({categories:['animals']})).filter(g=>g.binaryNonogram==='solved');
  const assign=(id)=>{
-  const chosen=all.find(g=>!state.seen.includes(g.id))||all[0];
+  const chosen=window.mockImportedPicture?({...all.find(g=>!state.seen.includes(g.id)),id:'atlas-0999999'}):all.find(g=>!state.seen.includes(g.id))||all[0];
+  if(window.mockImportedPicture){state.importedGrid=chosen;window.mockImportedPicture=false;}
   state.instance_id=id;state.picture_id=chosen.id;state.category=chosen.category;state.solved=false;
   state.pending_id=null;state.task_offers=[];state.menu_version=0;state.seen.push(chosen.id);state.seen_count=state.seen.length;
  };
@@ -77,6 +79,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  if(args.p_action==='prepare'){
   if(!state.instance_id)assign(crypto.randomUUID());
   else if(!state.pending_id&&args.p_instance===state.instance_id){
+   if(state.seen_count>=state.catalog_count)return fail('New pictures are being gathered. Try again shortly.');
    state.pending_id=crypto.randomUUID();
    state.task_offers=[{slot:1,title:'Sweep stairs',difficulty:'tiny'},{slot:2,title:'Wash dishes',difficulty:'medium'},{slot:3,title:'Brush teeth',difficulty:'tiny'}];
   }
@@ -112,6 +115,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  if(window.mockNgLoseClaim&&args.p_action==='claim'){window.mockNgLoseClaim=false;return fail('Connection dropped after claim');}
  // Match the deployed RPC exactly; fixture-only keys stay in localStorage.
  const data=Object.fromEntries(['instance_id','picture_id','category','solved','pending_id','task_offers','balance','coin_cost','menu_version','reroll_cost','seen_count','catalog_count'].map(k=>[k,state[k]]));
+ if(state.importedGrid?.id===state.picture_id)data.picture_grid=state.importedGrid;
  return {data:{...data,awarded,charged,task_redeemed,reroll_charged},error:null};
 }if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw_with_tasks'){
  const draws=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}'),id='draw-'+args.p_id;
@@ -1878,6 +1882,9 @@ assert.equal((await ngState()).balance,490);
 await page.locator('#nonogram-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('refreshed'));
 assert.equal((await ngState()).balance,490,'Reroll retry charged only once');
+// The next picture exhausts the mocked pool. Refill should start now,
+ // while the puzzle is unsolved, not when she requests another one.
+await page.evaluate(()=>{const k='mock-nonogram-'+window.authUser.id,s=JSON.parse(localStorage.getItem(k));s.catalog_count=2;localStorage.setItem(k,JSON.stringify(s));});
 const ngBeforeThirdConfirm=await exchangeCalls('nonogram');
 await touchScrollOffer('#nonogram-task-unlock-slot-3');
 await touchSelect('#nonogram-task-unlock-slot-3');
@@ -1905,6 +1912,9 @@ assert.match(await page.locator('#nonogram-progress').textContent(),/^0 \/ 256 c
 assert.equal(await page.locator('#nonogram-undo').isDisabled(),true);
 assert.equal(await page.locator('#nonogram-restart').isDisabled(),true);
 assert.equal((await ngState()).solved,false);
+await page.waitForFunction(()=>window.pictureRefillCalls.length===1);
+assert.deepEqual(await page.evaluate(()=>window.pictureRefillCalls),[{game:'nonogram'}]);
+assert.match(await page.locator('#nonogram-seen').textContent(),/Gathering more/);
 assert.equal(await page.locator('#nonogram-replace-warning').textContent(),'A new picture, not a hint.','Baseline crosses do not count as an unfinished played board');
 const secondBaseline=await marksNow(),zeroIndex=secondBaseline.indexOf('2');
 await page.locator('#nonogram-modes button[data-mode="2"]').click();await ngCells.nth(zeroIndex).click();
@@ -1939,6 +1949,20 @@ assert.deepEqual(await ngCells.evaluateAll(cells=>cells.map(n=>n.style.getProper
 assert.ok(await page.locator('#nonogram-board .ng-clue').evaluateAll(clues=>clues.every(n=>n.dataset.complete==='true')),'All clues confirm on final art reveal');
 assert.equal((await ngState()).balance,493);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Nonogram never uses unrelated daily Play claims');
+assert.equal(await page.evaluate(()=>window.pictureRefillCalls.length),1,'Solving does not duplicate the in-flight refill');
+const balanceBeforeRefillWait=(await ngState()).balance;
+await page.locator('#nonogram-new').click();
+await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('being gathered'));
+assert.equal(await page.locator('#nonogram-menu').isHidden(),true);
+assert.equal((await ngState()).balance,balanceBeforeRefillWait);
+await page.evaluate(()=>{const k='mock-nonogram-'+window.authUser.id,s=JSON.parse(localStorage.getItem(k));s.catalog_count=3;localStorage.setItem(k,JSON.stringify(s));window.mockImportedPicture=true;});
+await page.locator('#nonogram-new').click();await page.locator('#nonogram-menu').waitFor();
+await page.locator('#nonogram-coins').click();await page.locator('#nonogram-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('New picture unlocked'));
+assert.equal((await ngState()).picture_id,'atlas-0999999','Fresh shared DB picture has no static asset');
+assert.equal(await ngCells.count(),256);
+assert.equal((await ngState()).balance,balanceBeforeRefillWait-50);
+
 await page.locator('#back-nonogram').click();await page.locator('#tab-tasks').click();
 // The nonogram reload restores the default Today filter; reestablish the
 // preceding authentication scenario's Anytime task selection.
