@@ -443,7 +443,9 @@ assert.deepEqual(await page.evaluate(()=>window.wordleSaved.at(-1)),{p_date:date
 
 assert.equal(await page.locator('#wordle-claim').count(),0);
 await page.locator('#back-wordle').click();
-for(const game of ['wumpus','2048','sudoku']){
+assert.equal(await page.locator('#sudoku-claim').count(),0);
+assert.equal(await page.locator('#open-sudoku').isDisabled(),true,'retired claim cleanup preserves hidden game preferences');
+for(const game of ['wumpus','2048']){
  await page.locator('#open-'+game).click();
  assert.equal(await page.locator('[id="'+game+'-claim"]').count(),0);
  await page.locator('#back-'+game).click();
