@@ -25,6 +25,8 @@ window.catalogRows=[
 {id:'unassigned',title:'Undecided chore',property:null,category:'cleaning',active:true,locations:[]}
 ];
 const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
+window.catalogRows=JSON.parse(localStorage.getItem('mock-catalog')||'null')||window.catalogRows.map(a=>({...a,owner_id:user.id,suggested_difficulty:null,rating_tiny:a.id==='both'?3:0,rating_medium:a.id==='both'?1:0,times_done:a.id==='both'?4:0}));
+window.catalogWrites=[];window.taskInserts=[];
 window.wordleSaved=[];window.kaedokuClaims=[];
 window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   if(name==='cryptogram'){
@@ -185,7 +187,28 @@ if(table==='three_things'){
  }});
  return q;
 }
-let single=false,patch=null,matchId=null;const chain=new Proxy({}, {get(_,key){if(key==='then')return (resolve)=>{if(table==='tasks'){window.taskSelectCalls++;if(patch&&matchId)Object.assign(window.taskRows.find(t=>t.id===matchId)||{},patch)}resolve({data:table==='beehive_timers'?window.timerRows:table==='beehive_games'?window.registryRows:table==='tasks'?window.taskRows:table==='activity_catalog'?window.catalogRows:table==='kae_inventory'?window.inventoryRows:table==='mochi_messages'?window.chatRows:table==='pet_state'?{name:'Kae',comfort_value:100,care_points:window.mockCarePoints}:single?null:[],error:table==='beehive_games'&&window.registryError?{message:'offline'}:null,count:table==='tasks'?window.taskRows.length:null});};return (...args)=>{if(key==='select')window.tableReads[table]=(window.tableReads[table]||0)+1;if(key==='update')patch=args[0];if(key==='eq'&&args[0]==='id')matchId=args[1];if(key==='maybeSingle'||key==='single')single=true;return chain;}}});return chain;}})};`;
+if(table==='activity_catalog'){
+ let single=false,patch=null,filters=[];
+ const q=new Proxy({}, {get(_,key){
+  if(key==='then')return async resolve=>{
+   if(!patch){
+    const rows=structuredClone(window.catalogRows.filter(x=>filters.every(([k,v])=>x[k]===v)));
+    if(window.holdCatalogRead)await new Promise(r=>window.releaseCatalogRead=r);
+    return resolve({data:single?rows[0]:rows,error:null});
+   }
+   window.catalogWrites.push({patch,filters});
+   if(window.holdCatalogWrite===filters.find(([k])=>k==='id')?.[1])await new Promise(r=>window.releaseCatalogWrite=r);
+   if(window.failCatalogWrite){window.failCatalogWrite=false;return resolve({data:null,error:{message:'offline'}});}
+   const rows=window.catalogRows.filter(x=>filters.every(([k,v])=>x[k]===v));
+   if(rows.length!==1)return resolve({data:null,error:{message:'No matching activity'}});
+   Object.assign(rows[0],patch);localStorage.setItem('mock-catalog',JSON.stringify(window.catalogRows));
+   return resolve({data:single?structuredClone(rows[0]):null,error:null});
+  };
+  return (...args)=>{if(key==='select')window.tableReads[table]=(window.tableReads[table]||0)+1;if(key==='update')patch=args[0];if(key==='eq'||key==='is')filters.push(args);if(key==='single'||key==='maybeSingle')single=true;return q;};
+ }});
+ return q;
+}
+let single=false,patch=null,matchId=null;const chain=new Proxy({}, {get(_,key){if(key==='then')return (resolve)=>{if(table==='tasks'){window.taskSelectCalls++;if(patch&&matchId)Object.assign(window.taskRows.find(t=>t.id===matchId)||{},patch)}resolve({data:table==='beehive_timers'?window.timerRows:table==='beehive_games'?window.registryRows:table==='tasks'?window.taskRows:table==='activity_catalog'?window.catalogRows:table==='kae_inventory'?window.inventoryRows:table==='mochi_messages'?window.chatRows:table==='pet_state'?{name:'Kae',comfort_value:100,care_points:window.mockCarePoints}:single?null:[],error:table==='beehive_games'&&window.registryError?{message:'offline'}:null,count:table==='tasks'?window.taskRows.length:null});};return (...args)=>{if(key==='select')window.tableReads[table]=(window.tableReads[table]||0)+1;if(key==='update')patch=args[0];if(key==='insert'&&table==='tasks'){window.taskInserts.push(args[0]);}if(key==='eq'&&args[0]==='id')matchId=args[1];if(key==='maybeSingle'||key==='single')single=true;return chain;}}});return chain;}})};`;
 for(const viewport of [{width:393,height:851},{width:1280,height:900}]){
 const ctx=await browser.newContext({viewport,serviceWorkers:'block'});const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
 // Pre-existing one-slot Android calibration must migrate without touching actual inventory.
@@ -694,6 +717,58 @@ await bothRow.getByRole('button',{name:'Edit'}).click();
 assert.deepEqual(await bothRow.locator('form select').first().locator('option').evaluateAll(nodes=>nodes.map(x=>x.value)),['','Florence','Williamsburg','Both']);
 assert.equal(await bothRow.locator('form select').first().inputValue(),'Both');
 await bothRow.getByRole('button',{name:'Close'}).click();
+// Calibrate the reusable defaults directly; no task or coin mutation, even across refresh.
+const stairsRow=page.locator('#poss-list .task').filter({hasText:'Florence stairs'});
+const bothSize=bothRow.getByRole('combobox',{name:'Default size for Shared dishes'});
+const stairsSize=stairsRow.getByRole('combobox',{name:'Default size for Florence stairs'});
+assert.equal(await bothSize.inputValue(),'');
+assert.match(await bothSize.locator('option[value=""]').textContent(),/Use ratings.*Tiny/);
+const initialCounts=await page.evaluate(()=>({tasks:window.taskRows.length,ledger:JSON.stringify(window.ledgerRows)}));
+await page.evaluate(()=>{window.holdCatalogWrite='both';window.holdCatalogRead=true;window.originalSizeControl=document.querySelector('[aria-label="Default size for Shared dishes"]')});
+await bothSize.selectOption('large');
+await page.waitForFunction(()=>!!window.releaseCatalogWrite);
+assert.equal(await bothRow.getByRole('button',{name:'Add to Anytime'}).isDisabled(),true);
+await stairsSize.selectOption('medium');
+await stairsRow.getByRole('status').filter({hasText:'Saved'}).waitFor();
+assert.equal(await bothRow.getByRole('status').textContent(),'Saving…');
+assert.equal(await page.evaluate(()=>window.originalSizeControl.isConnected),true,'Independent save preserves existing row controls');
+await page.locator('#refresh').click();
+await page.waitForFunction(()=>!!window.releaseCatalogRead);
+await page.evaluate(()=>{window.holdCatalogWrite=null;window.releaseCatalogWrite()});
+await bothRow.getByRole('status').filter({hasText:'Saved'}).waitFor();
+await page.evaluate(()=>{window.holdCatalogRead=false;window.releaseCatalogRead()});
+await page.waitForFunction(()=>!window.originalSizeControl.isConnected&&document.querySelector('[aria-label="Default size for Shared dishes"]')?.value==='large');
+assert.equal(await bothSize.inputValue(),'large');
+assert.equal(await stairsSize.inputValue(),'medium');
+assert.deepEqual(await page.evaluate(()=>({tasks:window.taskRows.length,ledger:JSON.stringify(window.ledgerRows)})),initialCounts);
+const write=await page.evaluate(()=>window.catalogWrites.find(x=>x.patch.suggested_difficulty==='large'));
+assert.deepEqual(write.filters,[['owner_id','2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'],['id','both'],['active',true],['suggested_difficulty',null]]);
+assert.deepEqual(Object.keys(write.patch).sort(),['suggested_difficulty','updated_at']);
+await page.evaluate(()=>{window.failCatalogWrite=true});
+await bothSize.selectOption('ugh');
+await bothRow.getByRole('status').filter({hasText:'Not saved'}).waitFor();
+assert.equal(await bothSize.inputValue(),'large');
+await page.reload();
+await page.locator('#game:not(.hidden)').waitFor();
+await page.locator('[data-filter="possibilities"]').click();
+await bothSize.waitFor();
+assert.equal(await bothSize.inputValue(),'large');
+assert.equal(await stairsSize.inputValue(),'medium');
+await bothRow.getByRole('button',{name:'Edit'}).click();
+assert.equal(await bothRow.locator('form select').nth(1).inputValue(),'large');
+await bothRow.locator('form textarea').fill('Updated metadata');
+await bothRow.getByRole('button',{name:'Save',exact:true}).click();
+await page.waitForFunction(()=>!document.querySelector('#poss-list form')&&window.catalogRows.find(x=>x.id==='both').notes==='Updated metadata');
+assert.equal(await bothSize.inputValue(),'large');
+await bothRow.getByRole('button',{name:'Add to Anytime'}).click();
+await page.waitForFunction(()=>window.taskInserts.length===1&&document.querySelector('[data-filter="anytime"]')?.getAttribute('aria-pressed')==='true');
+assert.equal(await page.evaluate(()=>window.taskInserts[0].difficulty),'large');
+assert.equal(await page.evaluate(()=>window.taskInserts[0].reward_coins),9);
+await page.locator('[data-filter="possibilities"]').click();
+await bothSize.selectOption('');
+await bothRow.getByRole('status').filter({hasText:'Saved'}).waitFor();
+assert.equal(await page.evaluate(()=>window.catalogRows.find(x=>x.id==='both').suggested_difficulty),null);
+assert.equal(await page.evaluate(()=>window.catalogRows.find(x=>x.id==='both').rating_tiny),3);
 await page.locator('#tab-estate').click();
 await page.waitForFunction(()=>document.querySelectorAll('#chatlog .chat-line').length===3);
 await page.evaluate(()=>{window.chatRequests=[];const oldFetch=window.fetch;window.fetch=async(url,opts)=>{if(String(url).includes('/functions/v1/kae-chat')){const request=JSON.parse(opts.body);if(window.failChat)return {ok:false,json:async()=>({error:"Try again"})};window.chatRequests.push(request);window.chatRows.push({role:request.mode?'mochi':'user',content:request.mode?'You have summoned His Lordship.':request.message,created_at:'2026-11-07T08:02:00Z'});return {ok:true,json:async()=>({})}}return oldFetch(url,opts)}});
