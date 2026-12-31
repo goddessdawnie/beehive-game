@@ -1626,6 +1626,8 @@ await page.locator('#open-acrostic').click();
 await page.waitForFunction(()=>document.querySelectorAll('#acro-clues .acro-clue').length>=8&&!document.querySelector('#acro-new').disabled);
 const acroState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.acrostic.v1.'+window.authUser.id)));
 const acro=await acroState();
+assert.ok(acro.clueWords.length>=8);
+const acroDefinitions=await page.locator('#acro-clues .acro-definition').allTextContents();
 const acroMapping=await page.evaluate(async seed=>{const {numberSubstitution}=await import('./js/acrostic.js');return Object.fromEntries(Object.entries(numberSubstitution(seed)).map(([p,c])=>[c,p]));},acro.seed);
 const sharedKey=await page.evaluate(guesses=>[...document.querySelectorAll('#acro-clues [data-key]')].map(e=>e.dataset.key).find(k=>!guesses[k]&&document.querySelector('#acro-quote [data-key="'+k+'"]')),acro.guesses);
 assert.ok(sharedKey);
@@ -1641,6 +1643,8 @@ await page.keyboard.press(acroMapping[sharedKey]);
 assert.equal((await acroState()).guesses[sharedKey],acroMapping[sharedKey]);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-acrostic').click();
 assert.equal((await acroState()).id,acro.id);assert.equal((await acroState()).guesses[sharedKey],acroMapping[sharedKey]);
+assert.deepEqual(await page.locator('#acro-clues .acro-definition').allTextContents(),acroDefinitions);
+assert.deepEqual((await acroState()).clueWords,acro.clueWords);
 await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
 assert.equal(await page.locator('#acro-quote .acro-tile:not([data-selected=true])').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(50, 41, 61)');
 assert.equal(await page.locator('#acro-quote').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
@@ -1650,6 +1654,27 @@ await page.waitForFunction(()=>!document.querySelector('#acro-answer').hidden&&!
 assert.equal(await page.locator('#acro-plaintext').textContent(),acro.line);assert.ok((await acroState()).receipt);
 assert.equal(await page.locator('#acro-input').isHidden(),true);
 if(process.env.BEE_SCREENSHOT_DIR)await page.locator('#play-acrostic').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'acrostic-'+viewport.width+'.png')});
+// Simulate an in-flight v1 save (no clueWords property): upgrade must preserve
+// its precise legacy layout and seed the cooldown from that existing board.
+const legacyAcro=await page.evaluate(async()=>{
+ const {makeAcrostic,acrosticGivens}=await import('./js/acrostic.js');
+ const line='A stranger wore a velvet cloak beneath the moon.',seed=42,grade='Fiendish';
+ const p=makeAcrostic(line,seed,grade);
+ const state={line,seed,grade,id:crypto.randomUUID(),category:'quote',dynamic:false,guesses:acrosticGivens(p,seed,grade),history:[],receipt:null};
+ const key='beehive.acrostic.v1.'+window.authUser.id;
+ localStorage.setItem(key,JSON.stringify(state));localStorage.removeItem(key+'.clueRecent');
+ return {state,words:p.clues.map(c=>c.word),definitions:p.clues.map((c,i)=>(i+1)+'. '+c.definition+' ('+c.word.length+')')};
+});
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-acrostic').click();
+await page.waitForFunction(()=>document.querySelectorAll('#acro-clues .acro-clue').length>=8&&!document.querySelector('#acro-new').disabled);
+assert.deepEqual(await page.locator('#acro-clues .acro-definition').allTextContents(),legacyAcro.definitions);
+assert.equal((await acroState()).id,legacyAcro.state.id);
+assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.acrostic.v1.'+window.authUser.id+'.clueRecent'))),[legacyAcro.words]);
+await page.locator('#acro-new').click();
+await page.waitForFunction(id=>{const state=JSON.parse(localStorage.getItem('beehive.acrostic.v1.'+window.authUser.id));return state.id!==id&&!document.querySelector('#acro-new').disabled;},legacyAcro.state.id);
+const nextAcro=await acroState();
+assert.ok(nextAcro.clueWords.every(w=>!legacyAcro.words.includes(w)),'new fiendish board avoids legacy clue words');
+assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.acrostic.v1.'+window.authUser.id+'.clueRecent'))),[nextAcro.clueWords,legacyAcro.words]);
 await page.locator('#back-acrostic').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
