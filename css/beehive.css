@@ -115,6 +115,10 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .vault-toolbar button {padding:8px 6px;margin:0;min-height:43px;flex:1;font-size:.86rem}
 .play-task-confirm {margin:9px 0;padding:10px;border:1px solid #b68a38;border-radius:9px}
 .play-task-confirm p {margin:0 0 5px;font-size:.9rem}
+.play-task-confirm {scroll-margin-block:12px}
+.play-task-confirm:focus {outline:2px solid #b68a38;outline-offset:2px}
+.play-task-confirm button {min-height:44px}
+.play-task-choice[data-selected="true"] > .play-task-confirm {margin:3px 0 0}
 .vault-reward {font-weight:650;margin:12px 0 5px;text-align:center}
 #vault-next {width:100%;margin:4px 0;min-height:45px;font-weight:700}
 #vault-save {font-size:.8rem;margin:6px 0 0}
