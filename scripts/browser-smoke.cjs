@@ -4,7 +4,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
 const root=process.cwd();const server=http.createServer((req,res)=>{const p=path.join(root,req.url==='/'?'index.html':req.url.split('?')[0]);try{res.setHeader('Content-Type',p.endsWith('.css')?'text/css':p.endsWith('.js')?'application/javascript':p.endsWith('.html')?'text/html':p.endsWith('.svg')?'image/svg+xml':p.endsWith('.png')?'image/png':p.endsWith('.webp')?'image/webp':p.endsWith('.jpg')?'image/jpeg':'application/octet-stream');res.end(fs.readFileSync(p));}catch{res.statusCode=404;res.end();}}).listen(0,'127.0.0.1');
 await new Promise(r=>server.once('listening',r));const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.BEE_BROWSER_EXECUTABLE?{executablePath:process.env.BEE_BROWSER_EXECUTABLE}:{})});
-const mock=`window.registryRows=[{game_key:'sudoku',enabled:false}];window.inventoryRows=[];window.registryError=false;window.timerRows=[];window.playClaimCount=0;window.playClaimCalls=0;window.cancelDuringSend=false;window.rewardPurchaseCalls=0;window.rpcCalls=[];window.ledgerRows=[{coins_delta:20},{coins_delta:5},{coins_delta:-4}];window.mockCarePoints=2;window.rewardTotalsError=false;window.taskSelectCalls=0;window.tableReads={};window.sleepRequests=[];window.sleepScenario='data';window.sleepRows=[{start_time:'2026-11-20T04:30:00Z',end_time:'2026-11-20T09:30:00Z',minutes_asleep:280,minutes_deep:70},{start_time:'2026-11-19T14:00:00Z',end_time:'2026-11-19T16:00:00Z',minutes_asleep:110,minutes_deep:30},{start_time:'2026-11-20T17:00:00Z',end_time:'2026-11-20T18:00:00Z',minutes_asleep:50,minutes_deep:10}];
+const mock=`window.registryRows=[{game_key:'sudoku',enabled:false}];window.inventoryRows=[];window.registryError=false;window.timerRows=[];window.playClaimCount=0;window.playClaimCalls=0;window.cancelDuringSend=false;window.rewardPurchaseCalls=0;window.rpcCalls=[];window.exchangeMutations=[];window.ledgerRows=[{coins_delta:20},{coins_delta:5},{coins_delta:-4}];window.mockCarePoints=2;window.rewardTotalsError=false;window.taskSelectCalls=0;window.tableReads={};window.sleepRequests=[];window.sleepScenario='data';window.sleepRows=[{start_time:'2026-11-20T04:30:00Z',end_time:'2026-11-20T09:30:00Z',minutes_asleep:280,minutes_deep:70},{start_time:'2026-11-19T14:00:00Z',end_time:'2026-11-19T16:00:00Z',minutes_asleep:110,minutes_deep:30},{start_time:'2026-11-20T17:00:00Z',end_time:'2026-11-20T18:00:00Z',minutes_asleep:50,minutes_deep:10}];
 const initialVault=JSON.parse(localStorage.getItem('mock-gem-vault')||'{"won":[],"boosted":[]}');
 window.ledgerRows.push(...initialVault.won.map(id=>({coins_delta:initialVault.rewards?.[id]??1})),...initialVault.boosted.map(()=>({coins_delta:-5})),...(initialVault.secondBoosted??[]).map(()=>({coins_delta:-5})));
 const testEarned=Number(localStorage.getItem('mock-vault-test-earned')||0);if(testEarned)window.ledgerRows.push({coins_delta:testEarned});
@@ -57,7 +57,10 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
- }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);if(name==='nonogram'){
+ }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);
+ if(name==='nonogram'&&['task','buy','reroll'].includes(args.p_action)||name==='gem_vault'&&['task1','task2','buy','buy2','reroll'].includes(args.p_action))
+  window.exchangeMutations.push({game:name,action:args.p_action,slot:args.p_offer_slot??null});
+ if(name==='nonogram'){
  const ngKey='mock-nonogram-'+window.authUser?.id;
  const state=JSON.parse(localStorage.getItem(ngKey)||'{"instance_id":null,"picture_id":null,"category":null,"solved":false,"pending_id":null,"task_offers":[],"balance":500,"coin_cost":50,"menu_version":0,"reroll_cost":10,"seen_count":0,"catalog_count":64,"done":[],"seen":[],"rerolls":{}}');
  let awarded=false,charged=false,task_redeemed=false,reroll_charged=false;
@@ -187,6 +190,34 @@ for(const viewport of [{width:393,height:851},{width:1280,height:900}]){
 const ctx=await browser.newContext({viewport,serviceWorkers:'block'});const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
 // Pre-existing one-slot Android calibration must migrate without touching actual inventory.
 await page.addInitScript(()=>localStorage.setItem('beehive:cushion-layout:v1:2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b',JSON.stringify({left:29,bottom:11,width:47,height:15})));
+await page.addInitScript(()=>{
+ window.confirmScrolls={};window.nativeConfirmMessages=[];
+ const nativeConfirm=window.confirm.bind(window);
+ window.confirm=message=>{window.nativeConfirmMessages.push(String(message));return nativeConfirm(message);};
+ const original=Element.prototype.scrollIntoView;
+ Element.prototype.scrollIntoView=function(...args){
+  if(this.id==='vault-confirm'||this.id==='nonogram-confirm')window.confirmScrolls[this.id]=(window.confirmScrolls[this.id]||0)+1;
+  return original.apply(this,args);
+ };
+});
+const exchangeCalls=game=>page.evaluate(game=>window.exchangeMutations.filter(x=>x.game===game),game);
+const confirmationScrolls=prefix=>page.evaluate(id=>window.confirmScrolls[id]||0,prefix+'-confirm');
+const nativeConfirmCount=()=>page.evaluate(()=>window.nativeConfirmMessages.length);
+const verifyAdjacentConfirmation=async(prefix,slot,title)=>{
+ const box=page.locator('#'+prefix+'-confirm');
+ await box.waitFor({state:'visible'});
+ const geometry=await box.evaluate(n=>{
+  const r=n.getBoundingClientRect(),button=n.parentElement.querySelector(':scope > button[data-offer-slot]');
+  return {slot:button?.dataset.offerSlot,expanded:button?.getAttribute('aria-expanded'),parent:button?.parentElement===n.parentElement,
+   focused:document.activeElement===n,role:n.getAttribute('role'),fullyVisible:r.top>=-1&&r.left>=-1&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1};
+ });
+ assert.deepEqual(geometry,{slot:String(slot),expanded:'true',parent:true,focused:true,role:'group',fullyVisible:true},'One selection reveals a fully visible adjacent confirmation and safe group focus');
+ assert.ok((await page.locator('#'+prefix+'-confirm-text').innerText()).includes(title),'Exact chosen task is named');
+ assert.equal(await page.locator('#'+prefix+'-confirm-buy').isEnabled(),true);
+};
+const narrowConfirm=async()=>{if(viewport.width<500)await page.setViewportSize({width:360,height:640});};
+const restoreConfirmViewport=async()=>{if(viewport.width<500)await page.setViewportSize(viewport);};
+
 let ambientCalls=0, chamberChatCalls=0;
 const cachedOldHits=[],currentPlayAssets=new Set();
 const priorRegistry=`export const installedGames=Object.freeze(['three','wordle','sudoku','wumpus','2048','kaedoku','gem-vault','cryptogram']);export function enabledGames(records){const disabled=new Set(records.filter(r=>r.enabled===false).map(r=>r.game_key));return new Set(installedGames.filter(k=>!disabled.has(k)));}export function renderGameRegistry(document,enabled){for(const k of installedGames){const b=document.getElementById('open-'+k);b.classList.toggle('game-registry-hidden',!enabled.has(k));b.disabled=!enabled.has(k);}}`;
@@ -1131,8 +1162,27 @@ assert.equal(await page.locator('#vault-task-title').innerText(),'Brush teeth');
 assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
 await vaultMove([0,12]);await page.locator('#vault-restart').click();
 assert.equal(await page.locator('#vault-task-title').innerText(),'Brush teeth');
-await page.locator('#vault-task-unlock').click();assert.match(await page.locator('#vault-confirm-text').innerText(),/Brush teeth/);
+await narrowConfirm();
+const vaultBeforeSelection=await exchangeCalls('gem_vault'),vaultNativeBefore=await nativeConfirmCount();
+const firstVaultScrolls=await confirmationScrolls('vault');
+await page.locator('#vault-task-unlock').press('Enter');
+await verifyAdjacentConfirmation('vault',1,'Brush teeth');
+assert.deepEqual(await exchangeCalls('gem_vault'),vaultBeforeSelection,'Selection by keyboard makes no mutation');
+assert.equal(await confirmationScrolls('vault'),firstVaultScrolls+1);
+await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+await page.waitForFunction(()=>!document.querySelector('#vault-confirm-buy').disabled);
+assert.equal(await confirmationScrolls('vault'),firstVaultScrolls+1,'Routine refresh while confirming does not rescroll');
 await page.locator('#vault-confirm-cancel').click();assert.equal(await vaultCells.count(),14);
+assert.deepEqual(await exchangeCalls('gem_vault'),vaultBeforeSelection,'Cancel changes no task or coin state');
+assert.equal(await page.evaluate(()=>document.activeElement.id),'vault-task-unlock','Keyboard focus returns to first offer');
+await page.locator('#vault-task-unlock-slot-4').click();
+await verifyAdjacentConfirmation('vault',4,'Fold laundry');
+assert.deepEqual(await exchangeCalls('gem_vault'),vaultBeforeSelection,'Third selection makes no mutation');
+await page.locator('#vault-confirm-cancel').click();
+assert.equal(await page.evaluate(()=>document.activeElement.id),'vault-task-unlock-slot-4');
+assert.deepEqual(await exchangeCalls('gem_vault'),vaultBeforeSelection);
+assert.equal(await nativeConfirmCount(),vaultNativeBefore,'Task selection and cancellation never invoke a native dialog');
+await restoreConfirmViewport();
 const beforeTask=Number((await page.locator('#vault-balance').innerText()).split(' ')[0]);
 assert.deepEqual(await page.locator('#vault-task-options button').evaluateAll(ns=>ns.map(n=>n.dataset.offerSlot)),['1','3','4']);
 await page.evaluate(()=>{window.vaultStaleOffer=1;});
@@ -1162,9 +1212,16 @@ await page.waitForFunction(()=>document.querySelector('#vault-status').textConte
 await page.locator('#vault-task-reroll').click();await page.locator('#vault-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#vault-task-title').textContent==='Fresh task 2');
 assert.equal(await vaultCells.count(),15);assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+2-10);
-await page.locator('#vault-task-unlock-slot-6').click();assert.match(await page.locator('#vault-confirm-text').innerText(),/Put away paper/);
-await page.locator('#vault-confirm-buy').click();
+await narrowConfirm();
+const vaultBeforeThirdConfirm=await exchangeCalls('gem_vault'),vaultThirdNativeBefore=await nativeConfirmCount();
+await page.locator('#vault-task-unlock-slot-6').click();
+await verifyAdjacentConfirmation('vault',6,'Put away paper');
+assert.deepEqual(await exchangeCalls('gem_vault'),vaultBeforeThirdConfirm);
+await page.evaluate(()=>{const b=document.querySelector('#vault-confirm-buy');b.click();b.click();});
 await page.waitForFunction(()=>document.querySelector('#vault-task-offer').hidden&&document.querySelector('#vault-board').children.length===16);
+assert.deepEqual((await exchangeCalls('gem_vault')).slice(vaultBeforeThirdConfirm.length),[{game:'gem_vault',action:'task2',slot:6}],'Two rapid confirm events still submit the selected task exactly once');
+assert.equal(await nativeConfirmCount(),vaultThirdNativeBefore,'Deliberate task confirmation adds no second native question');
+await restoreConfirmViewport();
 assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' ')[0]),beforeTask+7-10);
 assert.equal(await page.locator('#vault-boost').isDisabled(),true);
 await page.locator('#back-gem-vault').click();
@@ -1696,6 +1753,20 @@ await page.locator('#nonogram-new').click();
 await page.locator('#nonogram-menu').waitFor();
 assert.equal(await (await ngState()).balance,500);
 assert.equal((await ngState()).instance_id,firstNg.instance_id);
+await narrowConfirm();
+const ngBeforeSelection=await exchangeCalls('nonogram'),ngFirstScrolls=await confirmationScrolls('nonogram'),ngNativeBefore=await nativeConfirmCount();
+await page.locator('#nonogram-task-unlock').press('Enter');
+await verifyAdjacentConfirmation('nonogram',1,'Sweep stairs');
+assert.deepEqual(await exchangeCalls('nonogram'),ngBeforeSelection,'First selection does not complete task');
+assert.equal(await confirmationScrolls('nonogram'),ngFirstScrolls+1);
+await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+await page.waitForFunction(()=>!document.querySelector('#nonogram-confirm-buy').disabled);
+assert.equal(await confirmationScrolls('nonogram'),ngFirstScrolls+1,'Hidden Pictures refresh preserves visible confirmation without rescroll');
+await page.locator('#nonogram-confirm-cancel').click();
+assert.deepEqual(await exchangeCalls('nonogram'),ngBeforeSelection,'Cancel does not spend or unlock');
+assert.equal(await page.evaluate(()=>document.activeElement.id),'nonogram-task-unlock');
+assert.equal((await ngState()).instance_id,firstNg.instance_id);
+assert.equal((await ngState()).balance,500);
 await page.locator('#nonogram-close-menu').click();
 assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1');
 await page.locator('#nonogram-new').click();
@@ -1707,9 +1778,15 @@ assert.equal((await ngState()).balance,490);
 await page.locator('#nonogram-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('refreshed'));
 assert.equal((await ngState()).balance,490,'Reroll retry charged only once');
+const ngBeforeThirdConfirm=await exchangeCalls('nonogram');
 await page.getByRole('button',{name:/Fill water bottle/}).click();
-await page.locator('#nonogram-confirm-buy').click();
+await verifyAdjacentConfirmation('nonogram',3,'Fill water bottle');
+assert.deepEqual(await exchangeCalls('nonogram'),ngBeforeThirdConfirm,'Third selection is also locally confirmed before any mutation');
+await page.evaluate(()=>{const b=document.querySelector('#nonogram-confirm-buy');b.click();b.click();});
 await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('New picture unlocked'));
+assert.deepEqual((await exchangeCalls('nonogram')).slice(ngBeforeThirdConfirm.length),[{game:'nonogram',action:'task',slot:3}],'Rapid duplicate confirm sends exactly one selected-task RPC');
+assert.equal(await nativeConfirmCount(),ngNativeBefore,'Hidden Pictures task selection, reroll and deliberate confirmation never add a native question');
+await restoreConfirmViewport();
 assert.equal(await page.evaluate(()=>window.mockNonogramLastTask),3,'Chose third task, not first');
 assert.equal((await ngState()).balance,492);
 assert.notEqual((await ngState()).instance_id,firstNg.instance_id);

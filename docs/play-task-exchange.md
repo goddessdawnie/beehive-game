@@ -66,7 +66,12 @@ selected offer slot; retain that slot in the controller and pass it as
 `selectedSlot` to task confirmation. Wire task/confirm/cancel callbacks to
 the game's own controller; send the selected slot only to its game-specific
 authoritative RPC. Legacy single `offer` paint input is still supported. Use `playTaskOffers` for cached receipt validation. Use textContent,
-not HTML, for task titles. The panel never completes or spends anything by itself.
+not HTML, for task titles. A task selection moves the single confirmation
+panel immediately beneath its selected row, focuses the neutral labeled group,
+and scrolls it into view once. Confirm is still a separate explicit action;
+cancel restores focus to the original offer, and pending requests disable the
+actions. Ordinary refreshes and successful unlocks do not force scrolling back.
+The panel never completes or spends anything by itself.
 
 The browser must keep puzzle moves, proof, receipt sync and reward rules specific
 to each title. Add test fixtures for failed/retried actions, owner isolation,

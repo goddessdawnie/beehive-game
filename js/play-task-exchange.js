@@ -22,15 +22,32 @@ export function createPlayTaskExchangeUI({root,prefix,onTask,onCancel,onConfirm,
  const caption=node('small','task-caption','','muted'),list=node('div','task-options','','play-task-options');
  offerBox.append(caption,list);
  const reroll=node('button','task-reroll','Reroll tasks');reroll.className='play-task-reroll';
- reroll.onclick=()=>{if(!reroll.disabled&&!reroll.hidden)onReroll?.();};
+ reroll.onclick=()=>{if(!reroll.disabled&&!reroll.hidden){trigger=reroll;onReroll?.();}};
  const confirmBox=node('div','confirm','','play-task-confirm'),confirmText=node('p','confirm-text'),
   cancel=node('button','confirm-cancel','Cancel'),confirm=node('button','confirm-buy','Spend coins');
+ // Focus the neutral confirmation group, never the action button itself:
+ // a repeat tap/Enter on the original offer cannot submit a completion.
+ confirmBox.tabIndex=-1;confirmBox.setAttribute('role','group');confirmBox.setAttribute('aria-labelledby',confirmText.id);
  confirmBox.append(confirmText,cancel,confirm);root.replaceChildren(offerBox,reroll,confirmBox);
- let rows=[],signature='';
+ let rows=[],signature='',trigger=null,revealedKey=null;
+ function placeConfirmation(parent){
+  if(confirmBox.parentNode!==parent)parent.append(confirmBox);
+ }
+ function visible(node){
+  return !!node?.isConnected&&node.getClientRects().length>0;
+ }
+ function focusAndReveal(node){
+  if(!visible(node))return false;
+  node.focus({preventScroll:true});
+  node.scrollIntoView({behavior:'auto',block:'nearest',inline:'nearest'});
+  return true;
+ }
  function renderOffers(offers){
   const key=JSON.stringify(offers);
   if(signature===key)return;
   signature=key;
+  // Keep the single confirmation node alive when the offer menu is replaced.
+  placeConfirmation(root);
   rows=offers.map((o,i)=>{
    const suffix=i===0?'':'-slot-'+o.slot;
    const row=node('div','task-choice'+suffix,'','play-task-choice'),title=node('strong','task-title'+suffix,o.title);
@@ -38,19 +55,27 @@ export function createPlayTaskExchangeUI({root,prefix,onTask,onCancel,onConfirm,
    const button=node('button','task-unlock'+suffix,'I did it · unlock');
    button.dataset.offerSlot=String(o.slot);
    button.setAttribute('aria-label','I completed '+o.title+' · unlock');
-   button.onclick=()=>{if(!button.disabled&&!offerBox.hidden)onTask(o.slot);};
+   button.setAttribute('aria-controls',confirmBox.id);button.setAttribute('aria-expanded','false');
+   button.onclick=()=>{if(!button.disabled&&!offerBox.hidden){trigger=button;onTask(o.slot);}};
    row.append(size,title,button);
-   return {row,button};
+   return {row,button,offer:o};
   });
   list.replaceChildren(...rows.map(r=>r.row));
  }
- cancel.onclick=()=>{if(!confirmBox.hidden)onCancel();};
+ cancel.onclick=()=>{
+  if(confirmBox.hidden||cancel.disabled)return;
+  const previous=trigger;
+  onCancel();
+  // Restore keyboard/screen-reader position only for an explicit cancel.
+  // A completed action or a stale menu refresh must not focus an old offer.
+  if(previous&&!previous.disabled)focusAndReveal(previous);
+ };
  confirm.onclick=()=>{if(!confirm.disabled&&!confirmBox.hidden)onConfirm();};
  function clear(){
-  offerBox.hidden=true;renderOffers([]);caption.textContent='';reroll.hidden=true;reroll.disabled=true;
-  confirmBox.hidden=true;confirm.disabled=true;confirmText.textContent='';
+  offerBox.hidden=true;placeConfirmation(root);renderOffers([]);caption.textContent='';reroll.hidden=true;reroll.disabled=true;
+  confirmBox.hidden=true;confirm.disabled=true;cancel.disabled=true;confirmText.textContent='';trigger=null;revealedKey=null;
  }
- function paint({offer,offers,selectedSlot,captionText,canUnlock,disabled,confirmation,coinCost,coinAffordable,coinBenefit,taskBenefit,afterUnlock,canReroll=false,rerollCost=10,rerollAffordable=false}){
+ function paint({offer,offers,selectedSlot,captionText,canUnlock,disabled,pending=disabled,confirmation,coinCost,coinAffordable,coinBenefit,taskBenefit,afterUnlock,canReroll=false,rerollCost=10,rerollAffordable=false}){
   // The original single-offer adapter remains supported. New adapters send
   // a choice list and the authoritative selected slot to confirmation.
   const choices=playTaskOffers(offers??(offer?[offer]:[]));
@@ -59,16 +84,39 @@ export function createPlayTaskExchangeUI({root,prefix,onTask,onCancel,onConfirm,
   offerBox.hidden=!offerShown;
   caption.textContent=captionText+(choices.length>1?' · choose one task':'');
   renderOffers(choices);
-  for(const {button} of rows)button.disabled=!offerShown||disabled||!!confirmation;
+  const selectedRow=taskConfirmation&&offerShown&&selected?rows.find(r=>r.offer.slot===selected.slot):null;
+  for(const item of rows){
+   const active=item===selectedRow;
+   item.button.disabled=!offerShown||disabled||!!confirmation;
+   item.button.textContent=active?'Selected · confirm below ↓':'I did it · unlock';
+   item.button.setAttribute('aria-expanded',String(active));
+   item.button.setAttribute('aria-label',active?'Selected '+item.offer.title+'; confirmation below':'I completed '+item.offer.title+' · unlock');
+   item.row.dataset.selected=String(active);
+  }
   reroll.hidden=!onReroll||!canReroll||!canUnlock;
   reroll.disabled=disabled||!!confirmation||!rerollAffordable;reroll.textContent='Reroll tasks · '+rerollCost+' 🪙';
+  // Task confirmation belongs directly after its selected offer, not after
+  // the remainder of a tall menu. Coin/reroll confirmation stays at the root.
+  placeConfirmation(selectedRow?.row??root);
   confirmBox.hidden=!confirmation;
-  confirmText.textContent=taskConfirmation
-   ?'Confirm you completed “'+(selected?.title??'')+'”. Beehive records your task and unlocks '+taskBenefit+'. '+afterUnlock
+  const text=taskConfirmation
+   ?selectedRow?'Confirm you completed “'+selected.title+'”. Beehive records your task and unlocks '+taskBenefit+'. '+afterUnlock:'This task choice is no longer available. Cancel and choose another.'
    :rerollConfirmation?'Spend '+rerollCost+' coins for different task choices? No charge if no new eligible task is available.'
    :'Spend '+coinCost+' coins for '+coinBenefit+'? '+afterUnlock;
+  if(confirmText.textContent!==text)confirmText.textContent=text;
   confirm.textContent=taskConfirmation?'Confirm task done':'Spend '+(rerollConfirmation?rerollCost:coinCost)+' coins';
   confirm.disabled=disabled||!canUnlock||(taskConfirmation?(!offerShown||!selected):rerollConfirmation?(!canReroll||!rerollAffordable):!coinAffordable);
+  cancel.disabled=!!pending;
+  // Scroll once on opening/changing a confirmation, not every game repaint,
+  // busy-state update or retry. Defer focus if the game panel is still hidden.
+  if(!confirmation){trigger=null;revealedKey=null;}
+  else{
+   const key=JSON.stringify([confirmation,taskConfirmation?selected?.slot:null,taskConfirmation?selected?.title:null]);
+   if(key!==revealedKey){
+    if((!trigger||confirmation==='coins')&&doc.activeElement?.tagName==='BUTTON'&&doc.activeElement!==confirm&&doc.activeElement!==cancel)trigger=doc.activeElement;
+    if(focusAndReveal(confirmBox))revealedKey=key;
+   }
+  }
  }
  clear();
  return {clear,paint};

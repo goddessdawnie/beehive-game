@@ -1,5 +1,5 @@
 import {playTaskLocation} from './play-task-location.js';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-nonogram-clues1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-task-confirm1';
 import {levels} from './gem-vault-levels.js';
 import {GEMS,CAPACITY,completed,solved,replay,replayVisible,transfer,hasMoves,maxExtraSlots,winCoins} from './gem-vault.js';
 import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-generator.js';
@@ -150,7 +150,7 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
   el('vault-boost').textContent=extra>=maxExtra?(maxExtra===2?'2 extra slots unlocked':'Extra space unlocked'):won?'Reward already earned':(extra?'2nd extra slot':'Extra space')+(coinCost===null?'':' · '+coinCost+' 🪙');
   exchange.paint({
    offers:offersFor(current,extra),selectedSlot:selectedOfferSlot,captionText:extra?'Second extra compartment':'Or earn extra space',
-   canUnlock:extra<maxExtra&&!won&&!finished,disabled:generating||busy||!serverKnown,
+   canUnlock:extra<maxExtra&&!won&&!finished,disabled:generating||busy||!serverKnown,pending:busy,
    confirmation:confirmation?(isTaskAction(confirmation)?'task':confirmation==='reroll'?'reroll':'coins'):null,coinCost,coinAffordable:coinCost!==null&&balance>=coinCost,
    canReroll:drawId(current.id)&&rerollCost!==null,rerollCost,
    rerollAffordable:rerollCost!==null&&(balance>=rerollCost||state.rerollDraft?.id===current.id&&state.rerollDraft.extra===extra),

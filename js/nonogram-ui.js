@@ -1,6 +1,6 @@
 import {loadPictureGrids,PICTURE_GRID_CATEGORIES} from './picture-grid.js';
-import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20261231-nonogram-clues1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-nonogram-clues1';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20261231-task-confirm1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-task-confirm1';
 import {playTaskLocation} from './play-task-location.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -125,7 +125,7 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
   el('nonogram-offer-empty').hidden=!!playTaskOffers(receipt?.task_offers,3).length;
   el('nonogram-replace-warning').textContent=!finished&&played?'Your current puzzle stays here unless you confirm another picture.':'A new picture, not a hint.';
   if(menu&&pending)exchange.paint({offers:playTaskOffers(receipt.task_offers,3),selectedSlot,
-   captionText:'Do any one of these tasks',canUnlock:true,disabled:busy,confirmation,
+   captionText:'Do any one of these tasks',canUnlock:true,disabled:busy,pending:busy,confirmation,
    coinCost:receipt.coin_cost,coinAffordable:receipt.balance>=receipt.coin_cost,
    canReroll:true,rerollCost:receipt.reroll_cost,rerollAffordable:receipt.balance>=receipt.reroll_cost,
    taskBenefit:'the next picture',coinBenefit:'the next picture',
