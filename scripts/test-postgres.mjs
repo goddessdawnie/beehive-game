@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Client} from 'pg';
 import {testRest} from './test-rest.mjs';
+import {testNonogramNative} from './test-nonogram-native.mjs';
 import {initializeFixture} from '../tests/database-fixture.mjs';
 
 const raw=process.env.BEE_TEST_CLUSTER_URL;
@@ -214,6 +215,53 @@ try{
  assert.equal((await a.query("select count(*)::int n from bee.play_task_offers where completed_task_id=$1",[taskId])).rows[0].n,1);
  await a.query("select set_config('request.jwt.claim.sub','',false)");
  console.log('PASS task-funded vault retry and cross-vault reuse are exactly once');
+ // Distinct choices raced for one benefit must complete only one real task.
+ const choiceVault='draw-'+randomUUID();
+ for(let i=0;i<6;i++)await a.query("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,$2,'tiny',2)",[vaultOwner,'Menu choice '+i]);
+ await a.query('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[choiceVault,vaultOwner,'Nefarious',2473196986,bonus.attempt,JSON.stringify(bonus.board)]);
+ await a.query("select set_config('request.jwt.claim.sub',$1,false)",[vaultOwner]);
+ const menu=(await a.query("select public.gem_vault_draw_with_tasks($1,'Nefarious',null,null,'Florence') v",[choiceVault.slice(5)])).rows[0].v.task_offers;
+ assert.equal(menu.length,6);
+ for(const client of [a,b]){
+  await client.query('begin');
+  await client.query("select set_config('request.jwt.claim.sub',$1,true)",[vaultOwner]);
+  await client.query('set local role authenticated');
+ }
+ const chooseMenu=(c,action,slot)=>c.query('select public.gem_vault($1,$2,null,null,$3,0,null) v',[action,choiceVault,slot]).then(r=>r.rows[0].v);
+ assert.equal((await chooseMenu(a,'task1',3)).task_redeemed,true);
+ const alternative=chooseMenu(b,'task1',4);await blocked(observer,b,a);await a.query('commit');
+ assert.equal((await alternative).task_redeemed,false);await b.query('commit');
+ assert.equal((await a.query("select count(*)::int n from bee.play_task_offers where instance_id=$1 and completed_task_id is not null",[choiceVault])).rows[0].n,1);
+ await a.query('begin');await a.query('set local role authenticated');
+ await assert.rejects(chooseMenu(a,'task2',4),/not offered for this extra compartment/);await a.query('rollback');
+ await a.query('begin');await a.query('set local role authenticated');assert.equal((await chooseMenu(a,'task2',5)).task_redeemed,true);await a.query('commit');
+ assert.deepEqual((await a.query("select slot from bee.play_task_offers where instance_id=$1 and completed_task_id is not null order by slot",[choiceVault])).rows,[{slot:3},{slot:5}]);
+ await a.query("select set_config('request.jwt.claim.sub','',false)");
+ // Eliminate unused synthetic choices before the single-choice fixture below.
+ await a.query("delete from public.tasks where owner_id=$1 and title like 'Menu choice %' and status='open'",[vaultOwner]);
+ console.log('PASS concurrent different menu choices grant one benefit and second group remains distinct');
+ // Separate owner, real concurrent rerolls on same displayed version.
+ const rrOwner=randomUUID(),rrVault='draw-'+randomUUID(),rrToken=randomUUID();
+ await a.query('insert into auth.users values($1)',[rrOwner]);
+ await a.query('insert into public.pet_state(owner_id,care_points,comfort_value,comfort_updated_at) values($1,0,100,now())',[rrOwner]);
+ await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,30,'reroll fixture')",[rrOwner]);
+ for(let i=0;i<7;i++)await a.query("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,$2,'tiny',2)",[rrOwner,'Reroll choice '+i]);
+ await a.query('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[rrVault,rrOwner,'Nefarious',2473196986,bonus.attempt,JSON.stringify(bonus.board)]);
+ await a.query("select set_config('request.jwt.claim.sub',$1,false)",[rrOwner]);
+ const rrDraw=(await a.query("select public.gem_vault_draw_with_tasks($1,'Nefarious',null,null,'Florence') v",[rrVault.slice(5)])).rows[0].v;
+ assert.equal(rrDraw.task_offers.length,6);
+ const beginReroll=async c=>{await c.query('begin');await c.query("select set_config('request.jwt.claim.sub',$1,true)",[rrOwner]);await c.query('set local role authenticated');};
+ for(const c of [a,b])await beginReroll(c);
+ const reroll=(c,token)=>c.query("select public.gem_vault('reroll',$1,null,10,null,0,$2) v",[rrVault,token]).then(r=>r.rows[0].v);
+ const rr=await reroll(a,rrToken);assert.equal(rr.reroll_charged,true);assert.equal(rr.balance,20);
+ const rrCompeting=reroll(b,randomUUID()).then(value=>({value}),error=>({error}));
+ await blocked(observer,b,a);await a.query('commit');
+ assert.match((await rrCompeting).error?.message||'',/Task menu changed/);await b.query('rollback');
+ await beginReroll(a);const rrRetry=await reroll(a,rrToken);assert.equal(rrRetry.reroll_charged,false);assert.equal(rrRetry.balance,20);await a.query('commit');
+ assert.equal((await a.query("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'play_task_reroll:%'",[rrOwner])).rows[0].n,1);
+ assert.equal((await a.query("select count(*)::int n from public.tasks where owner_id=$1 and status='completed'",[rrOwner])).rows[0].n,0);
+ await a.query("select set_config('request.jwt.claim.sub','',false)");
+ console.log('PASS concurrent rerolls serialize by version; retry charges exactly once without task completion');
  // Different game adapters (not just different vault IDs) use one completion
  // receipt namespace. Race two distinct benefits for the same task.
  const sharedTask=(await a.query("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,'Shared exchange fixture','medium',5) returning id",[vaultOwner])).rows[0].id;
@@ -481,7 +529,8 @@ try{
  assert.equal((await retain(a,false)).removed,0);
  console.log('PASS routine retention lock contention, currency provenance and idempotency');
 
- console.log('All 5 native concurrency checks passed.');
+ await testNonogramNative(a,b,observer,blocked);
+ console.log('All native concurrency checks passed.');
  if(process.env.BEE_TEST_REST==='yes')await testRest(observer,url.toString(),owner,other);
 }finally{
  // Closing sessions rolls back any unfinished transaction before dropping our database.

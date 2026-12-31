@@ -183,5 +183,39 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .play-task-location small {flex-basis:100%;font-size:.8rem}
 .play-task-offer {display:flex;flex-direction:column;gap:5px;border:1px solid #b68a3875;border-radius:10px;padding:10px;margin-top:10px}
 .play-task-offer[hidden] {display:none}
+.play-task-reroll {margin:8px 0 0;min-height:43px}
+.play-task-reroll[hidden] {display:none}
+.play-task-options {display:grid;gap:8px}
+.play-task-choice {display:flex;flex-direction:column;gap:3px;padding:6px 0}
+.play-task-choice + .play-task-choice {border-top:1px solid #b68a3840}
 .play-task-offer strong {overflow-wrap:anywhere}
 .play-task-offer button {min-height:43px;margin:3px 0 0}
+
+/* Kae's Hidden Pictures: fit mode keeps the complete 16x16 grid on screen.
+   Larger cells open a scrollable board with explicit Pan mode. */
+#panel-play:has(#play-nonogram:not(.hidden)) #play-claim-budget{display:none}
+#play-nonogram{min-width:0;padding:12px}
+#play-nonogram [hidden]{display:none!important}
+.ng-header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.ng-toolbar{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0}
+.ng-toolbar button{flex:1;min-width:0;min-height:44px;padding:8px 6px;margin:0;font-size:.94rem}
+.ng-toolbar button[aria-pressed="true"]{outline:2px solid #c79736;outline-offset:-3px;font-weight:700}
+.ng-help{font-size:.82rem;line-height:1.35;margin:7px 0}
+.ng-scroll{overflow:auto;max-height:min(72vh,720px);max-width:100%;margin:8px auto;overscroll-behavior:contain;container-type:inline-size;background:#f6ecd5;border:2px solid #9b8057;border-radius:8px;padding:3px}
+#nonogram-board{display:grid;width:max-content;margin:0 auto;align-items:stretch;justify-items:stretch;--ng-cell:clamp(11px,calc((100cqw - var(--ng-left) * 14px - 2px) / var(--ng-width)),28px);--ng-clue:14px;touch-action:none;user-select:none;-webkit-user-select:none}
+#nonogram-board[data-large="true"]{--ng-cell:32px;--ng-clue:25px;margin:0}
+#nonogram-board[data-mode="3"]{touch-action:pan-x pan-y}
+.ng-clue{display:flex;justify-content:center;align-items:center;color:#4a331f;background:#f6ecd5;font-size:.70rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+#nonogram-board[data-large="true"] .ng-clue{font-size:1rem}
+#nonogram-board button.ng-cell{display:grid;place-items:center;height:var(--ng-cell);width:var(--ng-cell);min-width:0;min-height:0;padding:0;margin:0;border:1px solid #a79b88;border-radius:0;background:#fffaf0;color:#6c3f4c;font-size:calc(var(--ng-cell) * .9);font-weight:700;line-height:1;box-sizing:border-box;box-shadow:none;touch-action:inherit}
+#nonogram-board button.ng-cell[data-mark="1"]{background:#513767;border-color:#756482}
+#nonogram-board button.ng-cell[data-mark="2"]{background:#f1e9db}
+#nonogram-board button.ng-divider-right{border-right:2px solid #654e38}
+#nonogram-board button.ng-divider-bottom{border-bottom:2px solid #654e38}
+#nonogram-board button.ng-cell:focus-visible{outline:2px solid #e8a715;outline-offset:-3px}
+#nonogram-board[data-reveal="true"] button.ng-cell{background:var(--ng-color,#f6ecd5);border-color:transparent;opacity:1}
+.ng-title{display:block;text-align:center;font-size:1.3rem;text-transform:capitalize;padding:8px;color:inherit}
+#nonogram-menu{border:1px solid #9b8057;border-radius:10px;padding:10px;margin-top:8px}
+#nonogram-menu h3{margin:4px 0}
+#nonogram-menu button,#nonogram-new,#nonogram-size,#nonogram-sync{min-height:44px}
+@media(max-width:360px){#play-nonogram{padding:7px}.ng-scroll{padding:1px}}

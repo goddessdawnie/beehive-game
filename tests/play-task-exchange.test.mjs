@@ -132,3 +132,103 @@ test('price migration preserves a previously purchased five-coin slot and requir
   for(const role of ['anon','authenticated','service_role'])assert.equal((await q("select has_function_privilege($1,'bee.play_spend_coins(uuid,integer,text,integer)','execute') v",[role]))[0].v,false);
  }finally{await db.close();}
 });
+
+test('three-choice menu reserves separate high-grade benefit groups; stale selections and retries are safe',async()=>{
+ const db=new PGlite(),owner=randomUUID(),other=randomUUID(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
+ const {vaultTaskChoices}=await import('../js/gem-vault-ui.js');
+ try{
+  await initializeFixture(db,owner,other);
+  await q('update public.pet_state set care_points=0 where owner_id=$1',[owner]);
+  const ids=[randomUUID(),randomUUID()].map(x=>'draw-'+x);
+  const seed=2473196986,attempt=2;
+  for(const [i,grade] of ['Diabolical','Tricky'].entries()){
+   const board=candidate(seed,grade,attempt);
+   await q('insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values ($1,$2,$3,$4,$5,$6::jsonb)',[ids[i],owner,grade,seed,attempt,JSON.stringify(board)]);
+  }
+  for(let i=1;i<=7;i++)await q("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,$2,'tiny',2)",[owner,'Eligible task '+i]);
+  await q("insert into public.tasks(owner_id,title,difficulty,reward_coins,task_location) values($1,'Wrong property','tiny',2,'Williamsburg')", [owner]);
+  await q("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,'Too big','large',8),($2,'Other owner','tiny',2)",[owner,other]);
+  await db.exec('set role authenticated');await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+  const draw=(i,grade,loc='Florence')=>q('select public.gem_vault_draw_with_tasks($1,$2,null,null,$3) v',[ids[i].slice(5),grade,loc]).then(r=>r[0].v);
+  const call=(action,id,slot)=>q('select public.gem_vault($1,$2,null,null,$3,0,null) v',[action,id,slot]).then(r=>r[0].v);
+  const high=(await draw(0,'Diabolical')).task_offers;
+  assert.equal(high.length,6);assert.equal(new Set(high.map(o=>o.title)).size,6);
+  assert.ok(high.every(o=>o.title.startsWith('Eligible task ')));
+  assert.deepEqual(vaultTaskChoices(high,'Diabolical',0).map(o=>o.slot),[1,3,4]);
+  assert.deepEqual(vaultTaskChoices(high,'Diabolical',1).map(o=>o.slot),[2,5,6]);
+  assert.deepEqual((await draw(0,'Diabolical','Williamsburg')).task_offers,high);
+  const low=(await draw(1,'Tricky')).task_offers;
+  assert.equal(low.length,3);assert.deepEqual(vaultTaskChoices(low,'Tricky',0).map(o=>o.slot),[1,2,3]);
+  assert.deepEqual(vaultTaskChoices(high.slice(0,2),'Diabolical',0).map(o=>o.slot),[1],'legacy high grade');
+  assert.deepEqual(vaultTaskChoices(high.slice(0,2),'Diabolical',1).map(o=>o.slot),[2],'legacy second');
+  await assert.rejects(call('task2',ids[0],5),/requires Diabolical or Nefarious and the first purchase/);
+  await assert.rejects(call('task1',ids[0],2),/not offered for this extra compartment/);
+  await assert.rejects(call('task1',ids[0],6),/not offered for this extra compartment/);
+  const stale=high.find(o=>o.slot===3);
+  await q("update public.tasks set title='Changed task' where owner_id=$1 and title=$2",[owner,stale.title]);
+  await assert.rejects(call('task1',ids[0],3),/no longer available/);
+  const chosen=high.find(o=>o.slot===4);
+  const first=await call('task1',ids[0],4);
+  assert.equal(first.task_redeemed,true);assert.equal(first.charged,false);
+  assert.equal(first.balance,2);assert.deepEqual(first.boosted,[ids[0]]);
+  const retry=await call('task1',ids[0],1);
+  assert.equal(retry.task_redeemed,false);assert.equal(retry.balance,2);
+  await assert.rejects(call('task2',ids[0],4),/not offered for this extra compartment/);
+  const second=await call('task2',ids[0],5);
+  assert.equal(second.task_redeemed,true);assert.equal(second.balance,4);
+  assert.deepEqual(second.second_boosted,[ids[0]]);
+  assert.equal((await call('task2',ids[0],6)).task_redeemed,false);
+  const complete=await q("select title from public.tasks where owner_id=$1 and status='completed' order by title",[owner]);
+  assert.deepEqual(complete.map(x=>x.title),[chosen.title,high.find(o=>o.slot===5).title].sort());
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+  await assert.rejects(call('task1',ids[0],4),/Unknown vault/);
+  await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");
+  assert.deepEqual((await q('select coins_delta from public.reward_ledger where owner_id=$1',[owner])).map(x=>x.coins_delta),[2,2]);
+ }finally{await db.close();}
+});
+
+test('paid reroll replaces only pending group, uses fixed quote/version and durable request token, no fresh means no debit',async()=>{
+ const db=new PGlite(),owner=randomUUID(),other=randomUUID(),q=async(sql,args=[])=>(await db.query(sql,args)).rows;
+ try{
+  await initializeFixture(db,owner,other);
+  await q('update public.pet_state set care_points=0 where owner_id=$1',[owner]);
+  await q("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,30,'fixture')",[owner]);
+  const seed=2473196986,attempt=2,grade='Diabolical',board=candidate(seed,grade,attempt),id='draw-'+randomUUID();
+  for(let i=1;i<=6;i++)await q("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,$2,'tiny',2)",[owner,'Menu candidate '+i]);
+  await q("insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values($1,$2,$3,$4,$5,$6::jsonb)",[id,owner,grade,seed,attempt,JSON.stringify(board)]);
+  const call=(action,slot=null,version=null,price=null,request=null)=>q('select public.gem_vault($1,$2,null,$3,$4,$5,$6) v',[action,id,price,slot,version,request]).then(r=>r[0].v);
+  const draw=()=>q("select public.gem_vault_draw_with_tasks($1,'Diabolical',null,null,'Florence') v",[id.slice(5)]).then(r=>r[0].v);
+  await db.exec('set role authenticated');await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+  const original=(await draw()).task_offers,token=randomUUID();
+  assert.equal(original.length,6);
+  await assert.rejects(call('reroll',null,0,10,token),/No new eligible tasks/);
+  assert.equal((await call('status')).balance,30);
+  await q("insert into public.tasks(owner_id,title,difficulty,reward_coins,task_location) values($1,'Wrong property','tiny',2,'Williamsburg'),($1,'Fresh candidate','tiny',2,'Florence')",[owner]);
+  await assert.rejects(call('reroll',null,0,5,token),/Coin price changed/);
+  assert.equal((await call('status')).balance,30);
+  const rerolled=await call('reroll',null,0,10,token);
+  assert.equal(rerolled.reroll_charged,true);assert.equal(rerolled.balance,20);assert.equal(rerolled.menu_version,1);
+  assert.equal(rerolled.task_offers.length,6);
+  assert.ok(rerolled.task_offers.some(o=>o.title==='Fresh candidate'&&[1,3,4].includes(o.slot)));
+  assert.deepEqual(rerolled.task_offers.filter(o=>[2,5,6].includes(o.slot)),original.filter(o=>[2,5,6].includes(o.slot)));
+  assert.equal((await call('reroll',null,0,10,token)).reroll_charged,false);
+  await assert.rejects(call('reroll',null,0,10,randomUUID()),/Task menu changed/);
+  await assert.rejects(q("select public.gem_vault('task1',$1,null)",[id]),/Task menu changed/);
+  await assert.rejects(call('task1',3,0),/Task menu changed/);
+  assert.equal((await call('task1',1,1)).task_redeemed,true);
+  const saved=await call('status');
+  assert.equal(saved.balance,22);assert.deepEqual(saved.boosted,[id]);
+  const otherMenu=await call('reroll',null,1,10,randomUUID());
+  assert.equal(otherMenu.reroll_charged,true);assert.equal(otherMenu.menu_version,2);
+  assert.deepEqual(otherMenu.task_offers.filter(o=>[1,3,4].includes(o.slot)),saved.task_offers.filter(o=>[1,3,4].includes(o.slot)));
+  await assert.rejects(call('task2',2,1),/Task menu changed/);
+  assert.equal((await call('task2',2,2)).task_redeemed,true);
+  await assert.rejects(call('reroll',null,2,10,randomUUID()),/No extra compartment remains/);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+  await assert.rejects(call('reroll',null,2,10,token),/Unknown vault/);
+  await db.exec('reset role');await q("select set_config('request.jwt.claim.sub','',false)");
+  assert.equal((await q("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'play_task_reroll:%'",[owner]))[0].n,2);
+  assert.deepEqual((await q("select slot from bee.play_task_offers where owner_id=$1 and instance_id=$2 and completed_task_id is not null order by slot",[owner,id])).map(x=>x.slot),[1,2]);
+  for(const role of ['anon','authenticated','service_role'])assert.equal((await q("select has_function_privilege($1,'bee.play_task_reroll(uuid,text,text,integer[],uuid,integer,integer)','execute') v",[role]))[0].v,false);
+ }finally{await db.close();}
+});

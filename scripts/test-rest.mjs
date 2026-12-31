@@ -4,6 +4,7 @@ import {createHmac,randomUUID} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
+import {testNonogramRest} from './test-nonogram-native.mjs';
 const exec=promisify(execFile);
 export async function testRest(db,url,owner,other){
  const container='bee-rest-'+randomUUID();
@@ -74,7 +75,31 @@ export async function testRest(db,url,owner,other){
   const anonBuy=await request('rpc/gem_vault',null,{...args,p_expected_cost:50});assert.ok(anonBuy.status>=400);
   assert.deepEqual((await db.query("select coins_delta from public.reward_ledger where owner_id=$1 and reason='gem_vault_space:vault-001'",[vaultOwner])).rows,[{coins_delta:-50}]);
   console.log('PASS HTTP quoted Vault purchase, stale-price rejection, retry and owner access');
+  // New named argument must resolve unambiguously and remain owner-bound.
+  const {candidate}=await import('../js/gem-vault-generator.js');
+  const choiceId=randomUUID(),level='draw-'+choiceId,board=candidate(2473196986,'Diabolical',2);
+  await db.query("insert into bee.gem_vault_catalog(level_id,owner_id,grade,seed,attempt,board) values($1,$2,'Diabolical',2473196986,2,$3::jsonb)",[level,vaultOwner,JSON.stringify(board)]);
+  for(let i=0;i<7;i++)await db.query("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,$2,'tiny',2)",[vaultOwner,'HTTP task choice '+i]);
+  const drawn=await request('rpc/gem_vault_draw_with_tasks',vaultOwner,{p_id:choiceId,p_grade:'Diabolical',p_attempt:null,p_moves:null,p_location:'Florence'});
+  assert.equal(drawn.status,200,JSON.stringify(drawn.data));assert.equal(drawn.data.task_offers.length,6);
+  await db.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,10,'HTTP reroll fixture')",[vaultOwner]);
+  const rerollArgs={p_action:'reroll',p_level_id:level,p_moves:null,p_expected_cost:10,p_offer_slot:null,p_menu_version:0,p_reroll_request:randomUUID()};
+  const rerollResult=await request('rpc/gem_vault',vaultOwner,rerollArgs);
+  assert.equal(rerollResult.status,200,JSON.stringify(rerollResult.data));assert.equal(rerollResult.data.reroll_charged,true);assert.equal(rerollResult.data.menu_version,1);
+  const rerollRetry=await request('rpc/gem_vault',vaultOwner,rerollArgs);
+  assert.equal(rerollRetry.status,200,JSON.stringify(rerollRetry.data));assert.equal(rerollRetry.data.reroll_charged,false);
+  const oldClient=await request('rpc/gem_vault',vaultOwner,{p_action:'task1',p_level_id:level,p_moves:null});assert.ok(oldClient.status>=400);assert.match(oldClient.data.message,/Task menu changed/);
+  const picked={p_action:'task1',p_level_id:level,p_moves:null,p_expected_cost:null,p_offer_slot:4,p_menu_version:1,p_reroll_request:null};
+  const wrongGroup=await request('rpc/gem_vault',vaultOwner,{...picked,p_offer_slot:5});assert.ok(wrongGroup.status>=400);
+  const wrongOwner=await request('rpc/gem_vault',other,picked);assert.ok(wrongOwner.status>=400);
+  const pickedResult=await request('rpc/gem_vault',vaultOwner,picked);
+  assert.equal(pickedResult.status,200,JSON.stringify(pickedResult.data));assert.equal(pickedResult.data.task_redeemed,true);
+  const pickedRetry=await request('rpc/gem_vault',vaultOwner,{...picked,p_offer_slot:3});
+  assert.equal(pickedRetry.status,200,JSON.stringify(pickedRetry.data));assert.equal(pickedRetry.data.task_redeemed,false);
+  assert.deepEqual((await db.query("select slot from bee.play_task_offers where instance_id=$1 and completed_task_id is not null",[level])).rows,[{slot:4}]);
+  console.log('PASS HTTP selected task slot, benefit group validation, owner scope and retry');
 
+  await testNonogramRest(db,request);
  }finally{
   await exec('docker',['rm','-f',container]).catch(()=>{});
   await db.query(`drop role ${role}`);

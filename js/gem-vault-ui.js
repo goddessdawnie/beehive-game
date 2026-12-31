@@ -4,19 +4,28 @@ import {levels} from './gem-vault-levels.js';
 import {GEMS,CAPACITY,completed,solved,replay,replayVisible,transfer,hasMoves,maxExtraSlots,winCoins} from './gem-vault.js';
 import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-generator.js';
 
+// Group immutable candidate slots by benefit. Slots 1 and 2 remain the
+// original high-grade first and second choices for old clients and saves.
+export function vaultTaskChoices(list,grade,extra){
+ const two=maxExtraSlots(grade)===2;
+ const allowed=two?(extra===0?[1,3,4]:extra===1?[2,5,6]:[]):extra===0?[1,2,3]:[];
+ return playTaskOffers(list,6).filter(o=>allowed.includes(o.slot));
+}
+
 export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Florence',storage=localStorage}){
  const grid=el('vault-board'), levelSelect=el('vault-level');
  let owner=null, generation=0, state=null, selected=-1, nodes=[], serverKnown=false;
- let balance=null, coinCost=null, busy=false, generating=false, confirmation=false, message='', warning='', opened=false;
+ let balance=null, coinCost=null, rerollCost=null, busy=false, generating=false, confirmation=false, selectedOfferSlot=null, message='', warning='', opened=false;
  const originals=new Map(levels.map(level=>[level.id,level]));
  const allLevels=(s=state)=>s?.generated?[...levels,s.generated]:levels;
  const lookup=(id,s=state)=>originals.get(id)||(s?.generated?.id===id?s.generated:null);
- const taskOffers=list=>playTaskOffers(list,2);
- const offerFor=(current,extra)=>taskOffers(current.task_offers).find(o=>o.slot===extra+1);
+ const taskOffers=list=>playTaskOffers(list,6);
+ const offersFor=(current,extra)=>vaultTaskChoices(current.task_offers,current.grade,extra);
  const isTaskAction=action=>action==='task1'||action==='task2';
  const exchange=createPlayTaskExchangeUI({root:el('vault-exchange'),prefix:'vault',
-  onTask:()=>{if(state){confirmation=slotCount(level().id)?'task2':'task1';paint();}},
+  onTask:slot=>{if(state){selectedOfferSlot=slot;confirmation=slotCount(level().id)?'task2':'task1';paint();}},
   onCancel:()=>{confirmation=false;paint();},
+  onReroll:()=>{if(state){confirmation='reroll';paint();}},
   onConfirm:()=>{if(state&&confirmation){const id=level().id;void sync(confirmation,id).then(ok=>{if(ok)void drain();});}}
  });
  const drawId=id=>typeof id==='string'&&/^draw-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
@@ -33,7 +42,7 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
  const run=()=>state.runs[level().id]??[];
  const slotCount=(id,s=state)=>Number(s.boosted.includes(id))+Number(s.secondBoosted.includes(id));
  const board=()=>replay(level(),run(),slotCount(level().id));
- const fresh=()=>({index:0,runs:{},pending:{},won:[],boosted:[],secondBoosted:[],rewards:{},generated:null,draft:null,recent:[],drawGrade:'Tricky'});
+ const fresh=()=>({index:0,runs:{},pending:{},won:[],boosted:[],secondBoosted:[],rewards:{},generated:null,draft:null,rerollDraft:null,recent:[],drawGrade:'Tricky'});
  const ids=(list,s=state)=>Array.isArray(list)?[...new Set(list.filter(id=>lookup(id,s)))]:[];
  function restore(){
   const s=fresh();
@@ -41,6 +50,10 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
    const raw=JSON.parse(storage.getItem(key()));
    if(!raw)return s;
    s.generated=validGenerated(raw.generated)?raw.generated:null;
+   if(s.generated)s.generated.menu_version=Number.isSafeInteger(s.generated.menu_version)&&s.generated.menu_version>=0?s.generated.menu_version:0;
+   const rd=raw.rerollDraft;
+   if(s.generated&&rd?.id===s.generated.id&&drawId('draw-'+rd.request)&&[0,1].includes(rd.extra)&&
+    Number.isSafeInteger(rd.version)&&rd.version>=0&&Number.isSafeInteger(rd.cost)&&rd.cost>0)s.rerollDraft=rd;
    s.index=Number.isInteger(raw.index)&&allLevels(s)[raw.index]?raw.index:0;
    s.recent=Array.isArray(raw.recent)?raw.recent.filter(f=>typeof f==='string'&&f.length<1000).slice(-20):[];
    s.drawGrade=GRADES.includes(raw.drawGrade)?raw.drawGrade:'Tricky';
@@ -65,8 +78,8 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
  }
  function setOwner(who){
   if(owner===who)return;
-  generation++;owner=who;state=null;selected=-1;nodes=[];serverKnown=false;balance=null;coinCost=null;
-  busy=false;generating=false;confirmation=false;message='';warning='';opened=false;
+  generation++;owner=who;state=null;selected=-1;nodes=[];serverKnown=false;balance=null;coinCost=null;rerollCost=null;
+  busy=false;generating=false;confirmation=false;selectedOfferSlot=null;message='';warning='';opened=false;
   exchange.clear();grid.replaceChildren();el('vault-status').textContent='';el('vault-reward').textContent='';
   el('vault-progress').textContent='';el('vault-balance').textContent='';
   if(!who)return;
@@ -136,9 +149,11 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
   el('vault-boost').disabled=generating||busy||!serverKnown||extra>=maxExtra||won||finished||coinCost===null||balance<coinCost;
   el('vault-boost').textContent=extra>=maxExtra?(maxExtra===2?'2 extra slots unlocked':'Extra space unlocked'):won?'Reward already earned':(extra?'2nd extra slot':'Extra space')+(coinCost===null?'':' · '+coinCost+' 🪙');
   exchange.paint({
-   offer:offerFor(current,extra),captionText:extra?'Second extra compartment':'Or earn extra space',
+   offers:offersFor(current,extra),selectedSlot:selectedOfferSlot,captionText:extra?'Second extra compartment':'Or earn extra space',
    canUnlock:extra<maxExtra&&!won&&!finished,disabled:generating||busy||!serverKnown,
-   confirmation:confirmation?(isTaskAction(confirmation)?'task':'coins'):null,coinCost,coinAffordable:coinCost!==null&&balance>=coinCost,
+   confirmation:confirmation?(isTaskAction(confirmation)?'task':confirmation==='reroll'?'reroll':'coins'):null,coinCost,coinAffordable:coinCost!==null&&balance>=coinCost,
+   canReroll:drawId(current.id)&&rerollCost!==null,rerollCost,
+   rerollAffordable:rerollCost!==null&&(balance>=rerollCost||state.rerollDraft?.id===current.id&&state.rerollDraft.extra===extra),
    taskBenefit:(extra?'the second':'one')+' extra compartment',
    coinBenefit:(confirmation==='buy2'?'a second':'one')+' extra compartment in this vault',
    afterUnlock:(isTaskAction(confirmation)?'':'It stays after restart. ')+'Assisted wins earn 1 coin.'
@@ -192,10 +207,23 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
  async function sync(action='status',id=null,moves=null){
   if(!owner||!state||busy||generating)return false;
   if(action==='status')id=state.generated?.id??null;
-  const who=owner, epoch=generation;busy=true;paint();
+  const who=owner, epoch=generation;
+  let rd=null;
+  if(action==='reroll'){
+   const extra=slotCount(id),version=state.generated?.menu_version??0;
+   if(!drawId(id)||rerollCost===null)return false;
+   rd=state.rerollDraft;
+   if(rd?.id!==id||rd.extra!==extra){
+    rd={id,extra,version,cost:rerollCost,request:crypto.randomUUID()};state.rerollDraft=rd;save();
+   }
+  }
+  busy=true;paint();
   let success=false,refreshQuote=false;
   try{
-   const data=await request({owner:who,action,id,moves,expectedCost:action==='buy'||action==='buy2'?coinCost:undefined});
+   const data=await request({owner:who,action,id,moves,expectedCost:rd?rd.cost:action==='buy'||action==='buy2'?coinCost:undefined,
+    offerSlot:isTaskAction(action)?selectedOfferSlot:undefined,
+    menuVersion:rd?rd.version:isTaskAction(action)?state.generated?.menu_version??0:undefined,
+    rerollRequest:rd?.request});
    if(epoch!==generation)return false;
    if(!data||!Array.isArray(data.won)||!Array.isArray(data.boosted)||!Number.isFinite(Number(data.balance)))throw Error('Invalid vault receipt');
    // Server returns the bounded original receipts plus the requested
@@ -219,23 +247,36 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
     const b=replay(lookup(id),state.pending[id],slotCount(id));
     if(state.won.includes(id)||!b||!solved(b))delete state.pending[id];
    }
-   if(gen&&id===gen&&Array.isArray(data.task_offers))state.generated.task_offers=taskOffers(data.task_offers);
-   balance=Number(data.balance);coinCost=Number.isSafeInteger(data.coin_cost)&&data.coin_cost>0?data.coin_cost:null;serverKnown=true;
+   if(gen&&id===gen&&Array.isArray(data.task_offers)){
+    const previous=state.generated.menu_version??0,next=Number.isSafeInteger(data.menu_version)&&data.menu_version>=0?data.menu_version:0;
+    state.generated.task_offers=taskOffers(data.task_offers);state.generated.menu_version=next;
+    if(next!==previous&&action==='status'){state.rerollDraft=null;if(isTaskAction(confirmation)||confirmation==='reroll'){confirmation=false;message='Task menu updated; choose your task again.';}}
+   }
+   balance=Number(data.balance);coinCost=Number.isSafeInteger(data.coin_cost)&&data.coin_cost>0?data.coin_cost:null;rerollCost=Number.isSafeInteger(data.reroll_cost)&&data.reroll_cost>0?data.reroll_cost:null;serverKnown=true;
    if(isTaskAction(action)){
     if(slotCount(id)<(action==='task2'?2:1))throw Error('Extra space was not confirmed');
-    confirmation=false;message=data.task_redeemed?'Task completed · extra compartment unlocked!':'Extra compartment already unlocked.';
+    state.rerollDraft=null;confirmation=false;message=data.task_redeemed?'Task completed · extra compartment unlocked!':'Extra compartment already unlocked.';
    }
    if(action==='buy'||action==='buy2'){
     if(slotCount(id)<(action==='buy2'?2:1))throw Error('Extra space was not confirmed');
-    confirmation=false;message=data.charged?(action==='buy2'?'Second extra compartment added.':'One extra compartment added.'):'Extra compartment restored without a second charge.';
+    state.rerollDraft=null;confirmation=false;message=data.charged?(action==='buy2'?'Second extra compartment added.':'One extra compartment added.'):'Extra compartment restored without a second charge.';
+   }
+   if(action==='reroll'){
+    state.rerollDraft=null;confirmation=false;message=data.reroll_charged?'Task choices refreshed · −'+rd.cost+' coins.':'Task choices restored without another charge.';
    }
    save();success=true;
   }catch(error){
    if(epoch!==generation)return false;
-   if(isTaskAction(action)){message='Task unlock not confirmed: '+(error.message||'try again')+'.';confirmation=false;}
+   if(isTaskAction(action)){message='Task unlock not confirmed: '+(error.message||'try again')+'.';confirmation=false;refreshQuote=/Task menu changed/i.test(error.message||'');}
+   else if(action==='reroll'){
+    const details=error.message||'try again';message='Task reroll not confirmed: '+details+'.';confirmation=false;
+    if(/No new eligible tasks|Task menu changed|Coin price changed|Not enough coins|No extra compartment remains|No task menu was reserved/i.test(details)){
+     state.rerollDraft=null;save();refreshQuote=/Task menu changed|Coin price changed/i.test(details);
+    }else message+=' Retry to recover the same reroll; no double charge.';
+   }
    else if(action==='buy'||action==='buy2'){message='Extra space not confirmed: '+(error.message||'try again')+'. Retrying cannot double-charge.';confirmation=false;refreshQuote=/Coin price changed/i.test(error.message||'');if(refreshQuote)coinCost=null;}
    else if(action==='claim')message='Win is saved; coin sync failed. Retry when connected.';
-   else {serverKnown=false;balance=null;coinCost=null;warning='Coin service unavailable. You can still sort, undo and restart.';}
+   else {serverKnown=false;balance=null;coinCost=null;rerollCost=null;warning='Coin service unavailable. You can still sort, undo and restart.';}
   }finally{
    if(epoch===generation){busy=false;paint();}
   }
@@ -273,10 +314,10 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
    if(data?.id!=='draw-'+draft.id||data.grade!==draft.grade||!validGenerated(data))throw Error('Vault was not verified');
    const old=state.generated?.id;
    if(old){delete state.runs[old];delete state.pending[old];state.won=state.won.filter(id=>id!==old);state.boosted=state.boosted.filter(id=>id!==old);state.secondBoosted=state.secondBoosted.filter(id=>id!==old);delete state.rewards[old];}
-   state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board,veil:data.veil??0,task_offers:taskOffers(data.task_offers)};
+   state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board,veil:data.veil??0,task_offers:taskOffers(data.task_offers),menu_version:Number.isSafeInteger(data.menu_version)&&data.menu_version>=0?data.menu_version:0};
    const signature=fingerprint(data.board);
    state.recent=[...state.recent.filter(f=>f!==signature),signature].slice(-20);
-   state.draft=null;state.index=levels.length;message='';selected=-1;save();
+   state.draft=null;state.rerollDraft=null;state.index=levels.length;message='';selected=-1;save();
   }catch(error){
    if(epoch!==generation)return;
    message='New vault unavailable: '+(error.message||'try again')+'.';warning=message;

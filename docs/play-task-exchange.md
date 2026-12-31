@@ -52,11 +52,44 @@ Use `createPlayTaskLocation` from `js/play-task-location.js` (already created by
 main Play shell) to snapshot the location when starting a new instance.
 `js/play-task-exchange.js` provides the accessible offer/confirmation panel:
 mount it in a `<div class="play-task-exchange">` using a unique game prefix, and
-pass the current offer, game caption/benefit text, coin price, availability and
-busy state to `paint`. Wire task/confirm/cancel callbacks to the game's own
-controller. Use `playTaskOffers` for cached receipt validation. Use textContent,
+pass up to three current `offers`, the game caption/benefit text, coin price,
+availability and busy state to `paint`. The task callback receives the
+selected offer slot; retain that slot in the controller and pass it as
+`selectedSlot` to task confirmation. Wire task/confirm/cancel callbacks to
+the game's own controller; send the selected slot only to its game-specific
+authoritative RPC. Legacy single `offer` paint input is still supported. Use `playTaskOffers` for cached receipt validation. Use textContent,
 not HTML, for task titles. The panel never completes or spends anything by itself.
 
 The browser must keep puzzle moves, proof, receipt sync and reward rules specific
 to each title. Add test fixtures for failed/retried actions, owner isolation,
 cross-game task reuse and the actual benefit. Preserve existing puzzle saves.
+
+
+Gem Vault keeps immutable old offer batches and uses up to three choices per new
+compartment. New one-compartment draws reserve slots 1–3. Two-compartment
+Diabolical/Nefarious draws reserve slots 1–6; first benefit uses 1/3/4 and second
+uses 2/5/6 so older clients and saves continue to use slots 1/2. The new
+seven-argument game-specific RPC takes `p_offer_slot` and `p_menu_version` (with null
+`p_expected_cost` and `p_reroll_request` for tasks); the existing three- and four-argument
+endpoints still work. A stale choice fails without completing or charging;
+choose another reserved task or spend the current quote. Insufficient eligible
+tasks may mean fewer than three choices; location remains frozen at draw.
+
+
+### Optional paid menu reroll
+
+A pending benefit may explicitly reroll for 10 coins. The shared panel supports
+`onReroll`, `confirmation: 'reroll'`, `canReroll`, `rerollCost`, and
+`rerollAffordable`. The game adapter holds the owner exchange and pet row
+locks, validates the active pending entitlement, and calls
+`bee.play_task_reroll(owner,game,instance,slots,request_uuid,expected_version,expected_cost)`.
+The helper only charges when an eligible fresh choice exists; it excludes all
+current choices from new picks, fills remaining available spots with eligible
+old choices, and changes only the specified benefit's slots. Its owner/game/
+instance/request ledger reason makes an already successful request idempotent.
+Use a stable UUID on retry, and persist pending receipt metadata locally.
+Game status returns `menu_version` and `reroll_cost`; task confirmation calls
+`bee.play_task_require_menu_version` before redeeming a new entitlement. A stale
+version, including a versionless old client after reroll, cannot redeem a
+substituted task. A completed entitlement's retry still restores the receipt.
+The original location snapshot and any redeemed task links are retained.
