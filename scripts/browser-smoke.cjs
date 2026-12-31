@@ -383,7 +383,7 @@ await page.evaluate(()=>window.registryRows=['sudoku','wumpus','2048'].map(game_
 await page.locator('#tab-play').click();
 await page.waitForFunction(()=>['sudoku','wumpus','2048'].every(k=>document.querySelector('#open-'+k)?.disabled));
 for(const game of ['sudoku','wumpus','2048'])assert.equal(await page.locator('#open-'+game).isVisible(),false);
-for(const game of ['three','wordle','kaedoku','gem-vault','cryptogram','nonogram','pixel-paint'])assert.equal(await page.locator('#open-'+game).isVisible(),true);
+for(const game of ['three','wordle','kaedoku','gem-vault','cryptogram','nonogram','pixel-paint','acrostic'])assert.equal(await page.locator('#open-'+game).isVisible(),true);
 await page.evaluate(()=>{window.registryRows=[{game_key:'sudoku',enabled:false}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.waitForFunction(()=>!document.querySelector('#open-wumpus').disabled&&!document.querySelector('#open-2048').disabled);
 await page.locator('#open-three').click();
@@ -1619,6 +1619,38 @@ if(viewport.width<500){
 
 }
 await page.locator('#back-cryptogram').click();
+// Acrostic: a number selected in a definition is simultaneously selected
+// throughout the quotation; real input, undo, reload and complete reward.
+await page.evaluate(()=>{window.cryptoCustomLine='A lantern on the stairs lights the way through the dark hallway.';window.cryptoDrawFail=false;document.documentElement.dataset.theme='dark';});
+await page.locator('#open-acrostic').click();
+await page.waitForFunction(()=>document.querySelectorAll('#acro-clues .acro-clue').length>=8&&!document.querySelector('#acro-new').disabled);
+const acroState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.acrostic.v1.'+window.authUser.id)));
+const acro=await acroState();
+const acroMapping=await page.evaluate(async seed=>{const {numberSubstitution}=await import('./js/acrostic.js');return Object.fromEntries(Object.entries(numberSubstitution(seed)).map(([p,c])=>[c,p]));},acro.seed);
+const sharedKey=await page.evaluate(guesses=>[...document.querySelectorAll('#acro-clues [data-key]')].map(e=>e.dataset.key).find(k=>!guesses[k]&&document.querySelector('#acro-quote [data-key="'+k+'"]')),acro.guesses);
+assert.ok(sharedKey);
+assert.equal(await page.locator('#acro-plaintext').textContent(),'','not exposed before solve');
+await page.locator('#acro-clues [data-key="'+sharedKey+'"]').first().click();
+assert.ok(await page.locator('#acro-quote [data-key="'+sharedKey+'"][data-selected=true]').count()>0);
+await page.locator('#acro-keyboard [data-letter="'+acroMapping[sharedKey]+'"]').click();
+assert.equal((await acroState()).guesses[sharedKey],acroMapping[sharedKey]);
+for(const tile of await page.locator('#play-acrostic [data-key="'+sharedKey+'"] .acro-guess').all())assert.equal(await tile.textContent(),acroMapping[sharedKey]);
+await page.locator('#acro-undo').click();assert.equal((await acroState()).guesses[sharedKey],undefined);
+await page.locator('#acro-quote [data-key="'+sharedKey+'"]').first().click();
+await page.keyboard.press(acroMapping[sharedKey]);
+assert.equal((await acroState()).guesses[sharedKey],acroMapping[sharedKey]);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-acrostic').click();
+assert.equal((await acroState()).id,acro.id);assert.equal((await acroState()).guesses[sharedKey],acroMapping[sharedKey]);
+await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
+assert.equal(await page.locator('#acro-quote .acro-tile:not([data-selected=true])').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(50, 41, 61)');
+assert.equal(await page.locator('#acro-quote').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+const remaining=await page.evaluate(()=>[...new Set([...document.querySelectorAll('#play-acrostic [data-key]')].map(n=>n.dataset.key))]);
+for(const k of remaining){if((await acroState()).guesses[k]===acroMapping[k])continue;await page.locator('#play-acrostic [data-key="'+k+'"]').first().click();await page.keyboard.press(acroMapping[k]);}
+await page.waitForFunction(()=>!document.querySelector('#acro-answer').hidden&&!document.querySelector('#acro-new').disabled);
+assert.equal(await page.locator('#acro-plaintext').textContent(),acro.line);assert.ok((await acroState()).receipt);
+assert.equal(await page.locator('#acro-input').isHidden(),true);
+if(process.env.BEE_SCREENSHOT_DIR)await page.locator('#play-acrostic').screenshot({path:path.join(process.env.BEE_SCREENSHOT_DIR,'acrostic-'+viewport.width+'.png')});
+await page.locator('#back-acrostic').click();
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.getByRole('button',{name:'Cancel Tea'}).waitFor();

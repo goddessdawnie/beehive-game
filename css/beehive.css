@@ -289,3 +289,32 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 :root[data-theme="dark"] #pp-board .pp-cell[data-low-contrast=true][data-state=locked]::after{box-shadow:0 0 0 1px #b8b1c1}
 :root[data-theme="dark"] #pp-board .pp-cell[data-low-contrast=true][data-state=open]:not([data-match=true])::after{box-shadow:0 0 0 1px #b8b1c1,inset 0 0 0 1px #b8b1c1}
 :root[data-theme="dark"] #pp-board:not([data-solved=true]) .pp-cell[data-low-contrast=true][data-state=filled]{box-shadow:inset 0 0 0 1px #b8b1c140}
+
+/* Puzzle-book acrostic. Shared numbered squares with visible selected
+   occurrences and sticky, thumb-sized controls. True light/dark surfaces. */
+#play-acrostic [hidden]{display:none!important}
+#play-acrostic{max-width:840px;margin-inline:auto}
+#play-acrostic h3{margin:14px 0 8px}
+.acro-line{display:flex;flex-wrap:wrap;gap:7px 10px;align-items:flex-end;max-width:100%;min-width:0}
+#acro-quote{border:1px solid currentColor;padding:10px;border-radius:10px;box-sizing:border-box}
+.acro-word{display:inline-flex;flex-wrap:wrap;align-items:flex-end;gap:2px;max-width:100%;min-width:0}
+.acro-clue{padding:10px 0;border-bottom:1px solid #8b7d95a0}
+.acro-definition{font-weight:600;margin:0 0 6px;overflow-wrap:anywhere}
+#play-acrostic .acro-tile{display:flex;flex:0 0 auto;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;width:clamp(25px,6.5vw,34px);min-height:45px;padding:2px 0;margin:0;border:1px solid #76637c;border-radius:4px;background:#f5f0e7;color:#292332;font:inherit;scroll-margin-block:10px 205px;touch-action:manipulation}
+.acro-guess{font-size:1.02rem;line-height:1.2;font-weight:750;border-bottom:1px solid currentColor;width:83%;text-align:center}
+.acro-number{font-size:.72rem;line-height:1.25;opacity:.9;font-variant-numeric:tabular-nums}
+.acro-punct{align-self:center;flex:0 0 auto}
+#play-acrostic .acro-tile[data-fixed=true] .acro-guess{font-style:italic}
+#play-acrostic .acro-tile:disabled{opacity:1}
+:root[data-theme="dark"] #play-acrostic .acro-tile{background:#32293d;color:#f5ecdf;border-color:#887794}
+#play-acrostic .acro-tile[data-selected=true],:root[data-theme="dark"] #play-acrostic .acro-tile[data-selected=true]{background:#edbd55;color:#30220c;border-color:#edbd55}
+#play-acrostic .acro-tile[data-active=true]{box-shadow:inset 0 0 0 2px #30220c;outline:1px solid #b48726}
+#acro-input{position:sticky;bottom:0;z-index:3;background:#fbf8f1;border-top:1px solid currentColor;padding:5px 0 max(5px,env(safe-area-inset-bottom));box-shadow:0 -3px 8px #0002}
+:root[data-theme="dark"] #acro-input{background:#292332}
+#acro-keyboard{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px;margin:4px 0}
+#acro-keyboard .crypto-key{min-height:40px;padding:2px 0}
+#acro-selection{font-size:.85rem}
+.acro-mini-controls{display:flex;gap:4px;flex-wrap:wrap}
+.acro-mini-controls button{min-height:38px;flex:1 1 65px;padding:3px;font-size:.9rem}
+#acro-plaintext{user-select:text;overflow-wrap:anywhere}
+@media(max-width:480px){#play-acrostic{padding:9px}#acro-quote{padding:6px}.acro-line{gap:6px 9px}#play-acrostic .acro-tile{min-height:43px}.acro-definition{font-size:.96rem}}
