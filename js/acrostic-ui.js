@@ -144,7 +144,9 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
    isCurrent:()=>e===epoch&&s===state,start:()=>{busy=true;feedback='';render(false);},
    fail:message=>{feedback=message;},finish:()=>{busy=false;render(false);}});
  }
- // A cached earlier shell may lack the optional quest container.\n let quest=by('task');if(!quest){quest=doc.createElement('div');quest.id='acro-task';quest.hidden=true;panel.append(quest);}\n mountQuestPanel(quest,'acro',taskAction);
+ // A cached earlier shell may lack the optional quest container.
+ let quest=by('task');if(!quest){quest=doc.createElement('div');quest.id='acro-task';quest.hidden=true;panel.append(quest);}
+ mountQuestPanel(quest,'acro',taskAction);
  for(const letter of ALPHABET){const b=button(letter,'crypto-key',()=>guess(letter));b.dataset.letter=letter;by('keyboard').append(b);}
  by('new').onclick=()=>void newPuzzle();by('undo').onclick=undo;by('clear').onclick=()=>guess('');by('hint').onclick=hint;
  by('reset').onclick=()=>state&&confirmAction('Clear your acrostic guesses? Given letters remain.')&&mutate({...fixed});
