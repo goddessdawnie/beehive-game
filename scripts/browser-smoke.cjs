@@ -1576,6 +1576,75 @@ const actualCell=firstColors.findIndex(Boolean),wrongCell=firstColors.findIndex(
 const cellColor=i=>ngCells.nth(i).evaluate(n=>n.style.getPropertyValue('--ng-color'));
 const rgbOf=hex=>'rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';
 assert.ok(actualCell>=0&&wrongCell>=0);
+const marksNow=()=>ngCells.evaluateAll(cells=>cells.map(n=>n.dataset.mark).join(''));
+const firstBaseline=await marksNow();
+assert.match(await page.locator('#nonogram-progress').textContent(),/^0 \/ 256 cells marked$/);
+assert.equal(await page.locator('#nonogram-undo').isDisabled(),true);
+assert.equal(await page.locator('#nonogram-restart').isDisabled(),true);
+const clueAt=(axis,line,run=0)=>page.locator('#nonogram-board .ng-clue[data-axis="'+axis+'"][data-line="'+line+'"][data-run="'+run+'"]');
+const green=async(axis,line,run=0)=>(await clueAt(axis,line,run).getAttribute('data-complete'))==='true';
+const filledRanges=line=>{
+ const ranges=[];
+ for(let i=0;i<line.length;){if(!line[i]){i++;continue;}const start=i++;while(line[i])i++;ranges.push([start,i-1]);}
+ return ranges;
+};
+const rows=Array.from({length:16},(_,y)=>firstColors.slice(y*16,y*16+16));
+const rowIndex=rows.findIndex(line=>filledRanges(line).length===2);
+const runs=filledRanges(rows[rowIndex]);
+assert.ok(rowIndex>=0&&runs.length===2&&runs[0][1]+1<runs[1][0]);
+const cellAt=(row,col)=>row*16+col;
+const swipeNg=async(from,to)=>{
+ await ngCells.nth(from).scrollIntoViewIfNeeded();
+ const a=await ngCells.nth(from).boundingBox(),b=await ngCells.nth(to).boundingBox();
+ await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();
+ await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:12});await page.mouse.up();
+};
+const prevClueSize=await clueAt('row',rowIndex).evaluate(n=>getComputedStyle(n).fontSize);
+await swipeNg(cellAt(rowIndex,runs[0][0]),cellAt(rowIndex,runs[0][1]));
+assert.equal(await green('row',rowIndex,0),true,'First exact run turns green immediately after the gesture');
+assert.equal(await green('row',rowIndex,1),false,'Second distinct run has not been filled');
+const confirmedStyle=await clueAt('row',rowIndex).evaluate(n=>{const s=getComputedStyle(n);return {color:s.color,underline:s.textDecorationLine,font:s.fontSize};});
+assert.deepEqual(confirmedStyle,{color:'rgb(17, 96, 44)',underline:'underline',font:prevClueSize},'Confirmation is both high contrast and noncolor, with no smaller text');
+assert.match(await ngCells.nth(cellAt(rowIndex,runs[0][0])).getAttribute('aria-label'),/confirmed/);
+let rowMarks=(await marksNow()).slice(rowIndex*16,rowIndex*16+16);
+assert.equal(rowMarks.replaceAll('1','0'),firstBaseline.slice(rowIndex*16,rowIndex*16+16),'The incomplete fixture row gets no new auto-crosses');
+const extraCell=cellAt(rowIndex,runs[0][1]+1);
+await ngCells.nth(extraCell).click();
+assert.equal(await green('row',rowIndex,0),false,'An overlong run loses confirmation');
+assert.equal(await ngCells.nth(extraCell).getAttribute('data-mark'),'1','Wrong fill is not removed automatically');
+await page.locator('#nonogram-undo').click();assert.equal(await green('row',rowIndex,0),true);
+const beforeSecond=await marksNow();
+await swipeNg(cellAt(rowIndex,runs[1][0]),cellAt(rowIndex,runs[1][1]));
+assert.equal(await green('row',rowIndex,0),true);assert.equal(await green('row',rowIndex,1),true);
+rowMarks=(await marksNow()).slice(rowIndex*16,rowIndex*16+16);
+assert.equal(rowMarks,rows[rowIndex].map(c=>c?'1':'2').join(''),'A perfectly filled row crosses every remaining blank');
+assert.ok(await ngCells.evaluateAll((cells,y)=>cells.slice(y*16,y*16+16).every(n=>n.dataset.mark==='1'||!n.style.getPropertyValue('--ng-color')),rowIndex),'Automatic Xs reveal no art');
+await page.locator('#nonogram-undo').click();
+assert.equal(await marksNow(),beforeSecond,'One undo reverts the whole initiating swipe and all automatic Xs');
+assert.equal(await green('row',rowIndex,1),false);
+await page.locator('#nonogram-undo').click();assert.equal(await marksNow(),firstBaseline);
+const cols=Array.from({length:16},(_,x)=>Array.from({length:16},(_,y)=>rows[y][x]));
+const columnIndex=cols.findIndex(line=>filledRanges(line).length===1&&filledRanges(line)[0][1]-filledRanges(line)[0][0]<15);
+const [colStart,colEnd]=filledRanges(cols[columnIndex])[0];
+await swipeNg(cellAt(colStart,columnIndex),cellAt(colEnd,columnIndex));
+assert.equal(await green('column',columnIndex),true);
+const columnMarks=Array.from({length:16},(_,y)=>(cellAt(y,columnIndex)));
+const crossedCol=await marksNow();
+assert.equal(columnMarks.map(i=>crossedCol[i]).join(''),cols[columnIndex].map(c=>c?'1':'2').join(''),'A complete column auto-crosses blanks');
+await page.locator('#nonogram-undo').click();assert.equal(await marksNow(),firstBaseline);
+// Restore an old owner save whose correct row predates automatic Xs.
+let oldMask='0'.repeat(256).split('');
+rows[rowIndex].forEach((c,x)=>{if(c)oldMask[cellAt(rowIndex,x)]='1';});
+await page.evaluate(({instance,marks})=>{
+ localStorage.setItem('beehive.nonogram.v1.'+window.authUser.id,JSON.stringify({instance,marks,history:['0'.repeat(256)],mode:1,large:false}));
+},{instance:firstNg.instance_id,marks:oldMask.join('')});
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-nonogram').click();
+await ngCells.first().waitFor();
+assert.equal((await marksNow()).slice(rowIndex*16,rowIndex*16+16),rows[rowIndex].map(c=>c?'1':'2').join(''),'Legacy save normalizes completed lines on load');
+assert.equal(await green('row',rowIndex,0),true);assert.equal(await green('row',rowIndex,1),true);
+assert.equal((await ngState()).solved,false);assert.equal((await ngState()).balance,500,'Cross normalization does not create a win or spend');
+await page.locator('#nonogram-undo').click();assert.equal(await marksNow(),firstBaseline,'Existing undo history remains usable');
+
 await ngCells.nth(actualCell).click();
 assert.equal(await cellColor(actualCell),actualColor,'A correct fill shows its actual picture color immediately');
 assert.equal(await ngCells.nth(actualCell).evaluate(n=>getComputedStyle(n).backgroundColor),rgbOf(actualColor));
@@ -1644,6 +1713,35 @@ await page.waitForFunction(()=>document.querySelector('#nonogram-status').textCo
 assert.equal(await page.evaluate(()=>window.mockNonogramLastTask),3,'Chose third task, not first');
 assert.equal((await ngState()).balance,492);
 assert.notEqual((await ngState()).instance_id,firstNg.instance_id);
+// The next fixture picture has zero-clue columns. They are immediately
+// confirmed and crossed, but the untouched puzzle is not a played board.
+const zeroClues=page.locator('#nonogram-board .ng-clue').filter({hasText:/^0$/});
+assert.ok(await zeroClues.count()>0);
+for(let i=0;i<await zeroClues.count();i++){
+ const info=await zeroClues.nth(i).evaluate(n=>({...n.dataset}));
+ assert.equal(info.complete,'true');
+ const cells=await marksNow(),line=Number(info.line);
+ assert.ok(Array.from({length:16},(_,k)=>cells[info.axis==='row'?line*16+k:k*16+line]).every(m=>m==='2'),'Zero clue starts fully crossed');
+}
+assert.match(await page.locator('#nonogram-progress').textContent(),/^0 \/ 256 cells marked$/);
+assert.equal(await page.locator('#nonogram-undo').isDisabled(),true);
+assert.equal(await page.locator('#nonogram-restart').isDisabled(),true);
+assert.equal((await ngState()).solved,false);
+assert.equal(await page.locator('#nonogram-replace-warning').textContent(),'A new picture, not a hint.','Baseline crosses do not count as an unfinished played board');
+const secondBaseline=await marksNow(),zeroIndex=secondBaseline.indexOf('2');
+await page.locator('#nonogram-modes button[data-mode="2"]').click();await ngCells.nth(zeroIndex).click();
+assert.equal(await marksNow(),secondBaseline,'Toggling a zero-line automatic cross is a no-op');
+assert.equal(await page.locator('#nonogram-undo').isDisabled(),true,'No undo entry for a no-op automatic cross');
+await page.locator('#nonogram-modes button[data-mode="1"]').click();
+const secondTarget=await page.evaluate(async()=>{
+ const {loadPictureGrids,binaryPictureMask}=await import(location.origin+'/js/picture-grid.js');
+ const st=JSON.parse(localStorage.getItem('mock-nonogram-'+window.authUser.id)),image=(await loadPictureGrids({categories:[st.category]})).find(g=>g.id===st.picture_id);
+ return Array.from(binaryPictureMask(image)).indexOf(1);
+});
+await ngCells.nth(secondTarget).click();assert.equal(await page.locator('#nonogram-restart').isEnabled(),true);
+await page.locator('#nonogram-restart').click();assert.equal(await marksNow(),secondBaseline,'Restart restores just baseline crosses');
+assert.match(await page.locator('#nonogram-progress').textContent(),/^0 \/ 256 cells marked$/);
+assert.equal(await page.locator('#nonogram-restart').isDisabled(),true);
 await page.evaluate(async()=>{
  const st=JSON.parse(localStorage.getItem('mock-nonogram-'+window.authUser.id));
  const {loadPictureGrids,binaryPictureMask}=await import(location.origin+'/js/picture-grid.js');
@@ -1660,6 +1758,7 @@ const solvedColors=await page.evaluate(async()=>{
  return Array.from(decodePictureGrid(image),v=>image.palette[v]??'');
 });
 assert.deepEqual(await ngCells.evaluateAll(cells=>cells.map(n=>n.style.getPropertyValue('--ng-color'))),solvedColors,'Finished board exactly reproduces the full picture');
+assert.ok(await page.locator('#nonogram-board .ng-clue').evaluateAll(clues=>clues.every(n=>n.dataset.complete==='true')),'All clues confirm on final art reveal');
 assert.equal((await ngState()).balance,493);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Nonogram never uses unrelated daily Play claims');
 await page.locator('#back-nonogram').click();await page.locator('#tab-tasks').click();
