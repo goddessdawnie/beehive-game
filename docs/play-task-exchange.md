@@ -71,7 +71,10 @@ panel immediately beneath its selected row, focuses the neutral labeled group,
 and scrolls it into view once. Confirm is still a separate explicit action;
 cancel restores focus to the original offer, and pending requests disable the
 actions. Ordinary refreshes and successful unlocks do not force scrolling back.
-The panel never completes or spends anything by itself.
+The panel never completes or spends anything by itself. Stationary single-finger
+taps select on touch release, suppressing the compatibility click; scrolling,
+multitouch and cancelled gestures do not select. Keyboard and mouse click
+remain supported. Confirmation still requires its own explicit action.
 
 The browser must keep puzzle moves, proof, receipt sync and reward rules specific
 to each title. Add test fixtures for failed/retried actions, owner isolation,
