@@ -1,6 +1,6 @@
 import {prepareWordleImage} from './wordle-grid.js';
 
-export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
+export function connectWordleScreenshot({db, el, easternDate, loadWordle, refreshRewards=()=>{}}) {
   const fileInput = el('wordle-screenshot');
   const answerInput = el('wordle-answer-entry');
   const detected = el('wordle-detected-answer');
@@ -80,12 +80,12 @@ export function connectWordleScreenshot({db, el, easternDate, loadWordle}) {
     }
     setBusy(true);
     try {
-      const {data, error} = await db.rpc('save_wordle_latest_answer', {p_date:date,p_answer:answer});
-      if (error) throw new Error('Could not confirm the save. You can retry.');
-      status.textContent = data ? 'Saved ' + answer + ' for ' + date + '.' : 'A newer answer is already saved. It wasn’t changed.';
+      const {data, error} = await db.rpc('save_wordle_completion', {p_date:date,p_answer:answer});
+      if (error || typeof data?.saved!=='boolean' || ![0,2].includes(data.coins)) throw new Error('Could not confirm the save. You can retry.');
+      status.textContent = data.saved ? 'Saved ' + answer + ' for ' + date + '.' + (data.coins===2?' Two coins earned.':' Already credited for this date.') : 'A newer answer is already saved. It wasn’t changed.';
       result = null;
       preview.classList.add('hidden');
-      if (data) void loadWordle();
+      if (data.saved) { void loadWordle(); void refreshRewards(); }
     } catch (error) {
       status.textContent = error.message;
     } finally {

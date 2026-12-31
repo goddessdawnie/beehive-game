@@ -9,7 +9,7 @@ Verified against the live project 2026-11-06. Project ID: `kyfyzrtsksybnrrlnhmj`
 | Timers | `public.beehive_timers` | `id,owner_id,label,duration_seconds,due_at,status,attempts,sent_at,last_error` |
 | Bell queue & reminders | `public.beehive_bell_outbox` | `id,owner_id,source,title,body,status,due_at,attempts,sent_at,last_error` |
 | Reward accounting | `public.reward_ledger` | Coin grants and deductions associated with task completion and purchases |
-| Played games | `public.daily_game_claims` | Claims, **not** a registry of installed games |
+| Historical manual Play claims | `public.daily_game_claims` | Retired, no active writes; not a registry of installed games |
 
 Existing atomic transition functions: `set_task_status(p_task_id uuid,p_status text)`, `complete_task_with_notes(p_task_id uuid,p_notes text)`, `beehive_start_timer(p_seconds integer,p_label text)`, `beehive_cancel_timer(p_id uuid)`. Browser RPCs require `auth.uid()`; the management connector runs as `postgres`. The development migration factors task transitions into owner-checked shared core functions and exposes `bee.command` / `bee.read` only to the administrative channel. See [operations](operations.md).
 

@@ -77,7 +77,6 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 /* Gem Vault — original faceted jewelry and velvet compartments. Keep the
    play area's color palette independent of the app's light/dark chrome. */
 #play-gem-vault {min-width:0;padding:12px}
-#panel-play:has(#play-gem-vault:not(.hidden)) #play-claim-budget {display:none}
 #play-gem-vault [hidden] {display:none!important}
 .vault-top,.vault-progress-row,.vault-level-row {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .vault-top button {margin:0}
@@ -205,7 +204,6 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 
 /* Kae's Hidden Pictures: fit mode keeps the complete 16x16 grid on screen.
    Larger cells open a scrollable board with explicit Pan mode. */
-#panel-play:has(#play-nonogram:not(.hidden)) #play-claim-budget{display:none}
 #play-nonogram{min-width:0;padding:12px}
 #play-nonogram [hidden]{display:none!important}
 .ng-header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
