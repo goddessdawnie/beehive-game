@@ -2020,7 +2020,8 @@ const ppState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mock-pixel-
 assert.equal((await ppState()).filled.filter(Boolean).length,18);
 assert.equal((await ppState()).filled[239],true,'locked tap snaps to nearest exposed cell');
 assert.equal((await ppState()).filled[255],false);
-assert.equal(await page.locator('#pp-board .pp-cell[data-state=filled]').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(119, 51, 153)');
+// The filled cell has a 120ms background transition; assert the final displayed color.
+await page.waitForFunction(()=>getComputedStyle(document.querySelector('#pp-board .pp-cell[data-state=filled]')).backgroundColor==='rgb(119, 51, 153)');
 await page.locator('#back-pixel-paint').click();await page.locator('#open-pixel-paint').click();
 await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell[data-state="filled"]').length===18);
 for(let i=0;i<6;i++){
