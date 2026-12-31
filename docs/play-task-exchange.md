@@ -1,7 +1,7 @@
 # Play Task Exchange: adding a freemium-style benefit
 
 Beehive has one private task/coin exchange, not separate chore mechanics in each
-game. **Only the existing Gem Vault adapter currently sells assistance.** Cryptograms
+game. **Gem Vault and Kae’s Hidden Pictures (Nonograms) currently use task/coin unlocks.** Cryptograms
 share real-task candidate selection, not the paid-assistance mechanic; their solved
 message, task actions, creative generation and bonus remain unchanged.
 
@@ -45,6 +45,14 @@ message, task actions, creative generation and bonus remain unchanged.
   cipher-compatible title, tiny neutral-property cleaning fallback). Cryptogram
   quest selection retains its seeded priority and seven-day source cooldown.
   Do not make a game conform to another game's policy just to share code.
+- Boost menus use the same private weighted picker for fresh reservations and
+  paid rerolls. Eligible overdue tasks (actual due timestamp elapsed) have a
+  3× selection weight; eligible Anytime tasks (no due timestamp and not
+  explicitly planned for the current Eastern calendar day) have a 1.5× weight.
+  Other eligible tasks and Possibilities keep weight 1. No category is guaranteed:
+  this is weighted random sampling without replacement after title deduplication,
+  not priority buckets or reserved slots. Eligibility, location and existing
+  frozen offers remain unchanged; cryptogram selection is unaffected.
 
 ## Browser adapter
 
