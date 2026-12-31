@@ -1,6 +1,6 @@
-import {loadPictureGrids,PICTURE_GRID_CATEGORIES,validatePictureGrid,createPicturePoolRefill} from './picture-grid.js?v=20261231-pixel-paint5';
-import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20261231-pixel-paint5';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-pixel-paint5';
+import {loadPictureGrids,PICTURE_GRID_CATEGORIES,validatePictureGrid,createPicturePoolRefill} from './picture-grid.js?v=20261231-acrostic1';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20261231-acrostic1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-acrostic1';
 import {playTaskLocation} from './play-task-location.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
