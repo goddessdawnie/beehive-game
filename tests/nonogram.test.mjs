@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
+import {installedGames} from '../js/game-registry.js';
 import {analyzeBinaryNonogram,encodePictureGrid} from '../js/picture-grid.js';
 import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram,nonogramLineProgress,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from '../js/nonogram.js';
 
@@ -204,7 +205,7 @@ test('Nonogram owner-scoped first free draw, atomic 50-coin and task unlocks, st
   assert.equal((await q("select count(*)::int n from bee.play_task_offers where owner_id=$1 and game_key='nonogram' and completed_task_id is not null",[owner]))[0].n,1);
   assert.equal((await q("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'nonogram_win:%'",[owner]))[0].n,2);
   const games=(await q("select bee.read($1,'games','',null,25,0) v",[owner]))[0].v;
-  assert.equal(games.length,10);assert.ok(games.some(g=>g.game_key==='nonogram'&&g.enabled));
+  assert.deepEqual(games.map(g=>g.game_key).sort(),[...installedGames].sort(),'database registry matches all source-installed games');assert.ok(games.some(g=>g.game_key==='nonogram'&&g.enabled));
   await q("select bee.command($1,$2,'game.set',$3::jsonb)",[owner,randomUUID(),JSON.stringify({game_key:'nonogram',enabled:false})]);
   assert.equal((await q("select bee.read($1,'games','',null,25,0) v",[owner]))[0].v.find(g=>g.game_key==='nonogram').enabled,false);
   assert.equal((await q("select bee.read($1,'games','',null,25,0) v",[other]))[0].v.find(g=>g.game_key==='nonogram').enabled,true);
