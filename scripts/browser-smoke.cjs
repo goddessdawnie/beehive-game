@@ -1370,11 +1370,11 @@ assert.equal(Number((await page.locator('#vault-balance').innerText()).split(' '
 assert.equal(await page.locator('#vault-boost').isDisabled(),true);
 await page.locator('#back-gem-vault').click();
 // Cipher: deterministic source selection in this mock only, actual tap UI.
-const cryptoSeed=async(category)=>page.evaluate(async category=>{
- const {categoryFor,drawKindFor}=await import('./js/cryptogram.js');const matches=s=>category==='quote'?categoryFor(s)==='quote'&&drawKindFor(s)===null:drawKindFor(s)===category;let s=1;while(!matches(s))s++;
+const cryptoSeed=async(category,startAt=1)=>page.evaluate(async ({category,startAt})=>{
+ const {categoryFor,drawKindFor}=await import('./js/cryptogram.js');const matches=s=>category==='quote'?categoryFor(s)==='quote'&&drawKindFor(s)===null:drawKindFor(s)===category;let s=startAt;while(!matches(s))s++;
  localStorage.setItem('beehive.cryptogram.v1.'+window.authUser.id+'.draws',JSON.stringify([category]));
  const native=crypto.getRandomValues.bind(crypto);crypto.getRandomValues=a=>{if(a instanceof Uint32Array&&a.length===1){a[0]=s++;while(!matches(s))s++;return a;}return native(a);};
-},category);
+},{category,startAt});
 const cryptoState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.cryptogram.v1.')&&!k.endsWith('.recent')&&!k.endsWith('.phrases')&&!k.endsWith('.draws')))));
 const cryptoSolve=async()=>{
  const state=await cryptoState(),mapping=await page.evaluate(async seed=>{const {substitution}=await import('./js/cryptogram.js');return Object.entries(substitution(seed)).map(([p,c])=>[c,p]);},state.seed);
@@ -1622,6 +1622,7 @@ await page.locator('#back-cryptogram').click();
 // Acrostic: a number selected in a definition is simultaneously selected
 // throughout the quotation; real input, undo, reload and complete reward.
 await page.evaluate(()=>{window.cryptoCustomLine='A lantern on the stairs lights the way through the dark hallway.';window.cryptoDrawFail=false;document.documentElement.dataset.theme='dark';});
+await cryptoSeed('original');
 await page.locator('#open-acrostic').click();
 await page.waitForFunction(()=>document.querySelectorAll('#acro-clues .acro-clue').length>=8&&!document.querySelector('#acro-new').disabled);
 const acroState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.acrostic.v1.'+window.authUser.id)));
@@ -1675,7 +1676,47 @@ await page.waitForFunction(id=>{const state=JSON.parse(localStorage.getItem('bee
 const nextAcro=await acroState();
 assert.ok(nextAcro.clueWords.every(w=>!legacyAcro.words.includes(w)),'new fiendish board avoids legacy clue words');
 assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.acrostic.v1.'+window.authUser.id+'.clueRecent'))),[nextAcro.clueWords,legacyAcro.words]);
+// Same shared deck supplies a real optional quest to Acrostic. Select a
+// different template from the earlier cryptogram so repeat rejection remains active.
+const taskSeed=await page.evaluate(async()=>{
+ const {drawKindFor,taskMessage}=await import('./js/cryptogram.js');
+ const used=Object.values(JSON.parse(localStorage.getItem('mock-cryptogram')).issues).map(v=>v.line);
+ let s=777;while(drawKindFor(s)!=='task'||used.includes(taskMessage('Clear the kitchen counter',s)))s++;
+ return s;
+});
+await cryptoSeed('task',taskSeed);
+await page.evaluate(()=>{localStorage.setItem('beehive.cryptogram.v1.'+window.authUser.id+'.draws',JSON.stringify(['task','quote']));window.confirm=()=>true;window.cryptoCalls=[];});
+await page.locator('#acro-new').click();await page.locator('#acro-new:enabled').waitFor();
+const questAcro=await acroState();assert.equal(questAcro.category,'task');
+assert.equal(await page.locator('#acro-task').isVisible(),false);assert.equal(await page.locator('#acro-task-title').textContent(),'');
+assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.cryptogram.v1.'+window.authUser.id+'.draws'))),['quote']);
+const questMap=await page.evaluate(async seed=>{const {numberSubstitution}=await import('./js/acrostic.js');return Object.fromEntries(Object.entries(numberSubstitution(seed)).map(([p,c])=>[c,p]));},questAcro.seed);
+const keys=await page.evaluate(()=>[...new Set([...document.querySelectorAll('#play-acrostic [data-key]')].map(n=>n.dataset.key))]);
+for(const k of keys){if((await acroState()).guesses[k]===questMap[k])continue;await page.locator('#play-acrostic [data-key="'+k+'"]').first().click();await page.keyboard.press(questMap[k]);}
+await page.locator('#acro-task-complete:enabled').waitFor();
+assert.equal(await page.locator('#acro-task-title').textContent(),'Clear the kitchen counter');
+assert.equal(await page.locator('#acro-task-detail').textContent(),'A small royal experiment.');
+assert.deepEqual(await page.evaluate(()=>window.cryptoCalls),['draw','claim']);
+await page.evaluate(()=>window.confirm=()=>false);await page.locator('#acro-task-complete').click();
+assert.deepEqual(await page.evaluate(()=>window.cryptoCalls),['draw','claim']);
+await page.evaluate(()=>{window.confirm=()=>true;window.cryptoLoseAction=true;});
+await page.locator('#acro-task-complete').click();
+await page.waitForFunction(()=>document.querySelector('#acro-status').textContent.includes('not confirmed'));
+assert.equal(await page.locator('#acro-task-today').isDisabled(),true);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-acrostic').click();
+assert.equal((await acroState()).id,questAcro.id);assert.equal((await acroState()).pending,'complete');
+assert.equal(await page.locator('#acro-task-today').isDisabled(),true);
+await page.locator('#acro-task-complete').click();
+await page.waitForFunction(()=>document.querySelector('#acro-task-status').textContent.includes('5 bonus'));
+assert.equal(await page.locator('#acro-task-complete').isVisible(),false);
+assert.deepEqual(await page.evaluate(id=>JSON.parse(localStorage.getItem('mock-cryptogram')).actions[id],questAcro.id),{action:'complete',task_id:'test-quest',bonus:true});
 await page.locator('#back-acrostic').click();
+await page.locator('#open-cryptogram').click();await page.evaluate(()=>window.confirm=()=>true);
+await page.locator('#crypto-new').click();await page.locator('#crypto-new:enabled').waitFor();
+assert.equal((await cryptoState()).dynamic,false,'remaining quote came from the shared deck');
+assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('beehive.cryptogram.v1.'+window.authUser.id+'.draws'))),[]);
+await page.locator('#back-cryptogram').click();
+
 await page.locator('#tab-timer').click();
 await page.evaluate(()=>{window.timerRows=[{id:'test-timer',status:'pending',attempts:0,label:'Tea',due_at:new Date(Date.now()+300000).toISOString()},{id:'test-timer-2',status:'pending',attempts:0,label:'Laundry',due_at:new Date(Date.now()+1800000).toISOString()}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.getByRole('button',{name:'Cancel Tea'}).waitFor();

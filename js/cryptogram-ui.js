@@ -1,8 +1,7 @@
-import {ALPHABET,GRADES,LABELS,rng,categoryFor,drawKindFor,repeatedPhrase,stockFormula,shuffledDraws,seedForKind,DRAW_WEIGHTS,recentPromptLines,localMessage,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,fingerprint,validSeed} from './cryptogram.js';
+import {ALPHABET,GRADES,LABELS,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,validSeed} from './cryptogram.js';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20261231-correspondence1';
 const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
-const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
-const safeSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
 // Widths are measured from the actual tiles (including punctuation). Compact
 // only the overlong word; if it still cannot fit, preserve normal-size tiles
 // and reserve space for explicit continuation arrows on both sides of a break.
@@ -36,13 +35,10 @@ export function nextTileIndex(cipher,guesses,from=-1,step=1,skipFilled=true){
  return -1;
 }
 export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.randomUUID(),confirmAction=message=>window.confirm(message)}){
- let owner=null,epoch=0,state=null,recent=[],phrases=[],busy=false,selectedAt=-1,error='',ready=false,lastBoardWidth=0;
+ let owner=null,epoch=0,state=null,busy=false,selectedAt=-1,error='',ready=false,lastBoardWidth=0;
  const by=k=>el('crypto-'+k),panel=el('play-cryptogram');
  const text=(k,v)=>by(k).textContent=v;
  const persist=()=>{if(owner&&state&&!safeSet(PREFIX+owner,state))error='This device could not save progress.';};
- const addPhrase=content=>{phrases=[{category:content.category,line:content.line},...phrases.filter(x=>x.line!==content.line)].slice(0,60);};
- const remember=async(content)=>{const who=owner,e=epoch;const hash=await fingerprint(content.line);if(e!==epoch||who!==owner)return;recent=[hash,...recent.filter(h=>h!==hash)].slice(0,100);addPhrase(content);safeSet(PREFIX+owner+'.recent',recent);safeSet(PREFIX+owner+'.phrases',phrases);};
- const avoidPhrase=line=>repeatedPhrase(line,phrases.filter(x=>x.category!=='task').map(x=>x.line));
  const completed=()=>!!state&&solved(state.cipher,state.guesses,state.line);
  const keys=()=>[...new Set(state?.cipher.match(/[A-Z]/g)||[])];
  const selectedLetter=()=>state?.cipher[selectedAt]||'';
@@ -51,12 +47,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  function setOwner(next){
   if(next===owner)return;epoch++;owner=next;busy=false;ready=false;state=null;selectedAt=-1;error='';text('copy-status','');
   if(owner){const stored=safeGet(PREFIX+owner);if(validState(stored)){state=stored;selectedAt=initialTile();by('grade').value=state.grade;}
-   recent=(safeGet(PREFIX+owner+'.recent')||[]);if(!Array.isArray(recent))recent=[];
-   const savedHistory=safeGet(PREFIX+owner+'.phrases');
-   phrases=Array.isArray(savedHistory)?savedHistory.filter(x=>x&&Object.hasOwn(LABELS,x.category)&&validMessage(x.line)).slice(0,60):[];
-   // Saved V1 boards were issued before phrase history existed.
-   if(state&&!phrases.some(x=>x.line===state.line))addPhrase(state);}
-  else {recent=[];phrases=[];}
+   if(state)rememberSavedCorrespondence(owner,state);}
   render();
  }
  function button(label,cls,onClick){
@@ -117,13 +108,13 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   layoutWords(board);
  }
  function render(){
-  const done=completed(),fixed=state?clues(state.line,state.seed,state.grade):{},isTask=done&&state.category==='task',selected=selectedLetter();
+  const done=completed(),fixed=state?clues(state.line,state.seed,state.grade):{},selected=selectedLetter();
   by('new').disabled=!owner||busy;by('grade').disabled=busy;by('undo').disabled=!state||done||busy||!state.history.length;
   by('clear').disabled=!state||done||busy||!selected||!!fixed[selected]||!state.guesses[selected];
   by('reset').disabled=!state||done||busy||!Object.keys(state.guesses).some(k=>!fixed[k]);
   by('hint').disabled=!state||done||busy;
   by('input-tray').hidden=!state||done;by('keyboard').hidden=!state||done;
-  by('source').hidden=!done;by('task').hidden=!isTask||!state.receipt;
+  by('source').hidden=!done;
   by('retry').hidden=!(done&&!state.receipt)||busy;
   text('source',done?LABELS[state.category]+(state.attribution?' · '+state.attribution:''):'');
   by('answer').hidden=!done;
@@ -132,17 +123,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   text('progress',busy&&!state?'Fetching correspondence…':!state?'Select New puzzle to begin.':done?'Decoded!':Object.keys(state.guesses).filter(k=>keys().includes(k)).length+' / '+keys().length+' letters · '+state.grade);
   text('status',error||(done?(state.receipt?(state.receipt.coins?'One coin recorded.':'This message’s coin was already earned.'):'Recording puzzle reward…'):''));
   text('selection',!done&&selected?'Selected cipher '+selected:'');
-  text('task-title',isTask&&state.receipt?.task_title?state.receipt.task_title:'');
-  text('task-detail',isTask&&state.receipt?.task_detail?state.receipt.task_detail:'');
-  by('task-detail').hidden=!isTask||!state.receipt?.task_detail;
-  if(isTask&&state.receipt){
-   const result=state.actionResult;
-   text('task-status',result?({today:'Added to Today.',anytime:'Added to Anytime.',complete:result.bonus?'Task completed · ordinary reward + 5 bonus coins.':'Task was already completed or credited; no extra bonus.',dismiss:'Quest dismissed.',unavailable:'That task has changed or is no longer available. Nothing was added or completed.'}[result.action]||'Quest recorded.'):(state.pending?'Retry the same action if its result is uncertain.':'Entirely optional. Only choose Completed if you actually did it.'));
-   for(const action of ['anytime','today','complete','dismiss']){
-    const b=by('task-'+action);b.disabled=busy||!!result||!!(state.pending&&state.pending!==action);
-    b.hidden=!!result;
-   }
-  }
+  renderQuest(by,state,done,busy);
   paintBoard();
   const keyboard=by('keyboard');keyboard.replaceChildren();
   if(state&&!done){
@@ -156,53 +137,16 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  }
  async function newPuzzle(){
   if(!owner||busy)return;
-  if(state&&!completed()&&state.history.length&&!confirmAction('Leave this unfinished message and draw another?'))return;
-  if(state&&completed()&&(!state.receipt||state.pending&&!state.actionResult)&&!confirmAction('Leave this message with a reward or task action still unconfirmed?'))return;
-  if(state&&completed()&&state.category==='task'&&state.receipt&&!state.actionResult&&!state.pending&&!confirmAction('Leave this optional quest without adding or completing it?'))return;
+  if(!canLeaveCorrespondence(state,completed(),confirmAction))return;
   const grade=by('grade').value;if(!GRADES.includes(grade))return;
   const e=epoch,who=owner;busy=true;error='';render();
   text('status','Drawing correspondence…');
   try{
-   let bag=safeGet(PREFIX+who+'.draws');
-   if(!Array.isArray(bag)||!bag.length||bag.length>100||bag.some(k=>!Object.hasOwn(DRAW_WEIGHTS,k)))bag=shuffledDraws(seed());
-   const planned=bag.shift();
-   let s=seedForKind(seed(),planned),fresh=drawKindFor(s),content,id=uuid(),dynamic=false;
-   // New messages normally come from a single bounded server draw. Verified
-   // public-domain quotations and network/budget fallbacks still work locally.
-   if(fresh){
-    try{
-     const avoid=fresh==='task'?[]:recentPromptLines(phrases,fresh);
-     let timer;const res=await Promise.race([request({owner:who,action:'draw',id,seed:s,avoid}),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),14000);})]).finally(()=>clearTimeout(timer));
-     if(res&&res.category===fresh&&validMessage(res.line)&&!recent.includes(await fingerprint(res.line))&&(fresh==='task'||!stockFormula(res.line)&&!avoidPhrase(res.line))){
-      content={line:res.line,category:fresh,attribution:''};dynamic=true;
-     }
-    }catch{/* A failed or unavailable author never prevents a puzzle. */}
-   }
-   if(e!==epoch||who!==owner)return;
-   if(!content){
-    // Prefer genuine local quotations or original short humor on failure.
-    // Never start a fallback with stock dragon formulae unless all local sources
-    // are exhausted. V1 seed→plaintext remains unchanged for reward verification.
-    let uniqueFallback=null;
-    const random=rng(s^0x77a2be9);const nextSeed=()=>Math.floor(random()*4294967296);
-    for(let attempt=0;attempt<300;attempt++){
-     const candidate=localMessage(s),hash=await fingerprint(candidate.line);
-     if(!recent.includes(hash)&&!stockFormula(candidate.line)&&candidate.category!=='dragon'){
-      uniqueFallback??={seed:s,content:candidate};
-      if(!avoidPhrase(candidate.line)){content=candidate;break;}
-     }
-     s=nextSeed();
-    }
-    if(!content&&uniqueFallback){s=uniqueFallback.seed;content=uniqueFallback.content;}
-    if(!content){s=seedForKind(nextSeed(),'quote');content=localMessage(s);}
-    // A failed dynamic issue cannot collide with a local receipt ID.
-    id=uuid();
-   }
-   if(e!==epoch||who!==owner)return;
-   const cipher=encode(content.line,s),guesses=clues(content.line,s,grade);
-   state={...content,id,seed:s,grade,dynamic,cipher,guesses,history:[],receipt:null,pending:null,actionResult:null};
-   selectedAt=initialTile();
-   persist();safeSet(PREFIX+who+'.draws',bag);await remember(content);
+   const content=await drawCorrespondence({owner:who,request,seed,uuid,stillCurrent:()=>e===epoch&&who===owner});
+   if(!content||e!==epoch||who!==owner)return;
+   const cipher=encode(content.line,content.seed),guesses=clues(content.line,content.seed,grade);
+   state={...content,grade,cipher,guesses,history:[],receipt:null,pending:null,actionResult:null};
+   selectedAt=initialTile();persist();
   }finally{if(e===epoch){busy=false;render();}}
  }
  function mutate(next,advance=false){
@@ -240,24 +184,17 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   if(!owner||!completed()||state.receipt||busy)return;
   const who=owner,e=epoch,s=state;busy=true;error='';render();
   try{
-   const data=await request({owner:who,action:'claim',id:s.id,seed:s.seed,cipher:s.cipher,guesses:s.guesses,dynamic:s.dynamic});
+   const data=await claimCorrespondence(request,who,{action:'claim',id:s.id,seed:s.seed,cipher:s.cipher,guesses:s.guesses,dynamic:s.dynamic});
    if(e!==epoch||state!==s)return;
-   if(!data||!Number.isInteger(data.coins))throw Error('Unconfirmed reward');
    s.receipt=data;persist();
   }catch{if(e===epoch)error='Solved! Reward not yet confirmed. Retry when connected.';}
   finally{if(e===epoch){busy=false;render();}}
  }
- async function taskAction(action){
-  if(!owner||busy||!completed()||state.category!=='task'||!state.receipt||state.actionResult||state.pending&&state.pending!==action)return;
-  if(action==='complete'&&!state.pending&&!confirmAction('Have you actually completed “'+state.receipt.task_title+'”? This records the real task as completed.'))return;
-  const s=state,e=epoch;state.pending=action;persist();busy=true;error='';render();
-  try{
-   const data=await request({owner,action:'task',id:s.id,choice:action});
-   if(e!==epoch||state!==s)return;
-   if(!data?.action)throw Error('Unconfirmed action');
-   s.actionResult=data;persist();
-  }catch{if(e===epoch)error='Quest action not confirmed. Retry the same choice; no duplicate reward will be paid.';}
-  finally{if(e===epoch){busy=false;render();}}
+ function taskAction(action){
+  const s=state,e=epoch;
+  return chooseQuest({owner,state:s,done:completed(),busy,action,confirmAction,request,persist,
+   isCurrent:()=>e===epoch&&s===state,start:()=>{busy=true;error='';render();},
+   fail:message=>{error=message;},finish:()=>{busy=false;render();}});
  }
  // Refit on viewport/board width changes, including rotation and split-screen.
  if(typeof ResizeObserver==='function'){
@@ -269,7 +206,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
  by('new').onclick=()=>void newPuzzle();by('undo').onclick=undo;by('clear').onclick=()=>guess('');
  by('reset').onclick=()=>state&&confirmAction('Clear your guesses? Given clues remain.')&&mutate(clues(state.line,state.seed,state.grade));
  by('hint').onclick=hint;by('retry').onclick=()=>void claim();by('copy').onclick=()=>void copyMessage();
- for(const action of ['anytime','today','complete','dismiss'])by('task-'+action).onclick=()=>void taskAction(action);
+ mountQuestPanel(by('task'),'crypto',taskAction);
  document.addEventListener('keydown',e=>{
   if(panel.classList.contains('hidden')||el('panel-play').classList.contains('hidden')||e.target.closest?.('input,textarea,[contenteditable]'))return;
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT'||!state||completed()||busy)return;

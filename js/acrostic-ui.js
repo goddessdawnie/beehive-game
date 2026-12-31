@@ -1,13 +1,11 @@
-import {ALPHABET,drawKindFor,FRESH_KINDS,seedForKind,localMessage,validMessage,validSeed,stockFormula,repeatedPhrase,fingerprint,LABELS,rng} from './cryptogram.js';
+import {ALPHABET,validMessage,validSeed,LABELS} from './cryptogram.js';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20261231-correspondence1';
 import {GRADES,makeAcrostic,clueNumber,assign,checkedGuesses,acrosticSolved,acrosticHint,acrosticGivens,quoteClaim,recentClueBoards,rememberClueBoard} from './acrostic.js?v=20261231-acrostic2';
 const PREFIX='beehive.acrostic.v1.';
-const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
-const safeSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
-const choices=['quote','original','humor','inspiration','dragon','personal'];
 export function createAcrosticUI({el,request,confirmAction=message=>window.confirm(message),seed=randomSeed,uuid=()=>crypto.randomUUID()}){
  const by=id=>el('acro-'+id),panel=el('play-acrostic'),doc=panel.ownerDocument;
- let owner=null,epoch=0,state=null,puzzle=null,selected=-1,tiles=[],busy=false,ready=false,feedback='',fixed={},recent=[],phrases=[],clueRecent=[];
+ let owner=null,epoch=0,state=null,puzzle=null,selected=-1,tiles=[],busy=false,ready=false,feedback='',fixed={},clueRecent=[];
  const storage=()=>PREFIX+owner,done=()=>!!state&&!!puzzle&&acrosticSolved(puzzle,state.guesses,state.line);
  function persist(){if(owner&&state&&!safeSet(storage(),state))feedback='Local storage unavailable; keep this puzzle open.';}
  function text(id,value){by(id).textContent=value;}
@@ -19,7 +17,7 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
   selected=-1;tiles=[];
  }
  function restore(value){
-  if(!value||!validMessage(value.line)||!validSeed(value.seed)||!GRADES.includes(value.grade)||typeof value.id!=='string'||typeof value.dynamic!=='boolean'||!checkedGuesses(value.guesses))return null;
+  if(!value||!validMessage(value.line)||!validSeed(value.seed)||!GRADES.includes(value.grade)||typeof value.id!=='string'||typeof value.dynamic!=='boolean'||!Object.hasOwn(LABELS,value.category)||!checkedGuesses(value.guesses))return null;
   try{const p=modelFor(value),givens=acrosticGivens(p,value.seed,value.grade);if(Object.entries(givens).some(([k,v])=>value.guesses[k]!==v)||Object.keys(value.guesses).some(k=>!p.used.includes(k)))return null;
    value.history=Array.isArray(value.history)?value.history.filter(checkedGuesses).slice(-60):[];return value;
   }catch{return null;}
@@ -27,8 +25,7 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
  function setOwner(who){
   if(owner===who)return;
   owner=who;epoch++;state=who?restore(safeGet(storage())):null;resetModel();ready=false;busy=false;feedback='';
-  recent=who?safeGet(storage()+'.recent')??[]:[];phrases=who?safeGet(storage()+'.phrases')??[]:[];
-  if(!Array.isArray(recent))recent=[];if(!Array.isArray(phrases))phrases=[];
+  if(owner&&state)rememberSavedCorrespondence(owner,state);
   clueRecent=who?recentClueBoards(safeGet(storage()+'.clueRecent')):[];
   if(puzzle){clueRecent=rememberClueBoard(clueRecent,puzzle.clues.map(c=>c.word));safeSet(storage()+'.clueRecent',clueRecent);}
   render();
@@ -92,47 +89,20 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
   if(solved){text('plaintext',state.line);text('source',(LABELS[state.category]??'Correspondence')+(state.attribution?' · '+state.attribution:''));}
   else{text('plaintext','');text('source','');}
   text('status',feedback||(busy?'Drawing or confirming correspondence…':solved?(state.receipt?(state.receipt.coins?'One coin recorded.':'This quotation already earned its coin.'):'Recording puzzle reward…'):''));
-  refreshGuesses();
+  renderQuest(by,state,solved,busy);refreshGuesses();
  }
  async function newPuzzle(){
   if(!owner||busy)return;
-  if(state&&!done()&&state.history.length&&!confirmAction('Leave this unfinished acrostic and draw another?'))return;
-  if(state&&done()&&!state.receipt&&!confirmAction('Leave this acrostic with its reward unconfirmed?'))return;
+  if(!canLeaveCorrespondence(state,done(),confirmAction,'Leave this unfinished acrostic and draw another?'))return;
   const grade=by('grade').value;if(!GRADES.includes(grade))return;
   const who=owner,e=epoch;busy=true;feedback='';render(false);
   try{
-   let s=seed(),id=uuid(),content=null,dynamic=false;
-   const random=rng(s^0x9f882),planned=choices[Math.floor(random()*choices.length)];s=seedForKind(s,planned);
-   const kind=drawKindFor(s);
-   const shared=safeGet('beehive.cryptogram.v1.'+who+'.recent');
-   const seen=[...recent,...(Array.isArray(shared)?shared:[])];
-   if(kind&&(FRESH_KINDS.includes(kind)||kind==='personal')){
-    try{
-     let timer;const avoid=phrases.filter(x=>typeof x==='string'&&validMessage(x)).slice(0,8);
-     const res=await Promise.race([request({owner:who,action:'draw',id,seed:s,avoid}),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),14000);})]).finally(()=>clearTimeout(timer));
-     if(res?.category===kind&&validMessage(res.line)&&!stockFormula(res.line)&&!repeatedPhrase(res.line,avoid)&&!seen.includes(await fingerprint(res.line))){content={line:res.line,category:kind,attribution:''};dynamic=true;}
-    }catch{/* Existing deterministic offline fallback. */}
-   }
-   if(owner!==who||epoch!==e)return;
-   if(!content){
-    // Stay in the verified original generator; use the same seed for claims.
-    id=uuid();let fallback=null;
-    for(let i=0;i<240;i++){
-     const c=localMessage(s);if(c.category!=='dragon'&&!stockFormula(c.line)){
-      fallback??={content:c,seed:s};if(!seen.includes(await fingerprint(c.line))){content=c;break;}}
-     s=Math.floor(random()*4294967296);
-    }
-    if(!content&&fallback){content=fallback.content;s=fallback.seed;}
-    if(!content){s=seedForKind(s,'quote');content=localMessage(s);}
-   }
-   if(owner!==who||epoch!==e)return;
-   const fresh=makeAcrostic(content.line,s,grade,{recent:clueRecent}),guesses=acrosticGivens(fresh,s,grade);
-   const hash=await fingerprint(content.line);if(owner!==who||epoch!==e)return;
+   const content=await drawCorrespondence({owner:who,request,seed,uuid,stillCurrent:()=>owner===who&&epoch===e});
+   if(!content||owner!==who||epoch!==e)return;
+   const fresh=makeAcrostic(content.line,content.seed,grade,{recent:clueRecent}),guesses=acrosticGivens(fresh,content.seed,grade);
    const clueWords=fresh.clues.map(c=>c.word);
-   state={...content,seed:s,grade,id,dynamic,guesses,history:[],receipt:null,clueWords};resetModel();
+   state={...content,grade,guesses,history:[],receipt:null,clueWords,pending:null,actionResult:null};resetModel();
    clueRecent=rememberClueBoard(clueRecent,clueWords);safeSet(storage()+'.clueRecent',clueRecent);
-   recent=[hash,...recent.filter(x=>x!==hash)].slice(0,100);phrases=[content.line,...phrases.filter(x=>x!==content.line)].slice(0,24);
-   safeSet(storage()+'.recent',recent);safeSet(storage()+'.phrases',phrases);
    persist();
   }catch{if(epoch===e)feedback='Could not draw clues. Try again.';}
   finally{if(epoch===e){busy=false;render();}}
@@ -164,10 +134,19 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
   if(!owner||busy||!done()||state.receipt)return;
   const s=state,e=epoch,who=owner,body=quoteClaim(s,puzzle);if(!body)return;
   busy=true;feedback='';render(false);
-  try{const r=await request({owner:who,...body});if(e!==epoch||s!==state)return;if(!Number.isInteger(r?.coins))throw Error('Unconfirmed reward');s.receipt=r;persist();}
+  try{const r=await claimCorrespondence(request,who,body);if(e!==epoch||s!==state)return;s.receipt=r;persist();}
   catch{if(e===epoch)feedback='Solved! Reward not confirmed. Retry when connected.';}
   finally{if(e===epoch){busy=false;render(false);}}
  }
+ function taskAction(action){
+  const s=state,e=epoch;
+  return chooseQuest({owner,state:s,done:done(),busy,action,confirmAction,request,persist,
+   isCurrent:()=>e===epoch&&s===state,start:()=>{busy=true;feedback='';render(false);},
+   fail:message=>{feedback=message;},finish:()=>{busy=false;render(false);}});
+ }
+ // A cached earlier shell may lack the optional quest container.
+ let quest=by('task');if(!quest){quest=doc.createElement('div');quest.id='acro-task';quest.hidden=true;panel.append(quest);}
+ mountQuestPanel(quest,'acro',taskAction);
  for(const letter of ALPHABET){const b=button(letter,'crypto-key',()=>guess(letter));b.dataset.letter=letter;by('keyboard').append(b);}
  by('new').onclick=()=>void newPuzzle();by('undo').onclick=undo;by('clear').onclick=()=>guess('');by('hint').onclick=hint;
  by('reset').onclick=()=>state&&confirmAction('Clear your acrostic guesses? Given letters remain.')&&mutate({...fixed});

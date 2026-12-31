@@ -13,6 +13,7 @@ This is a small static GitHub Pages application, not a framework project. Keep t
 | Sleep history browser UI | `js/sleep-ui.js` (native module, injected authenticated RPC and DOM access); tab activation remains in `index.html` |
 | Visual styles, theme and estate layering | `css/beehive.css`; asset URLs are relative to `css/` |
 | Play game registry | `js/game-registry.js` |
+| Shared quote games | `js/correspondence-engine.js` owns weighted draw deck, recent-message history, shared quest controls and receipt requests; game adapters own cipher/board proof and progress |
 | Scene images and generated catalog | `assets/`, `scripts/build-scene-catalog.mjs` |
 | PWA, offline cache, install | `sw.js`, `manifest.webmanifest`, `icons/` |
 | Database schema, RPCs, rewards and recurrence | `supabase/migrations/`; owner-authenticated `public.reward_ledger_totals()` replaces browser ledger-row transfer (no stored balance); purchase/care still validate against the raw ledger |

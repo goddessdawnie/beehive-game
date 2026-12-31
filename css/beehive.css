@@ -146,12 +146,12 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 .crypto-letter[data-fixed=true] .crypto-guess{font-style:italic}
 .crypto-punct{flex:0 0 auto;align-self:center;padding:0 1px}
 #crypto-keyboard{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:8px 0 12px}
-#crypto-input-tray[hidden],#crypto-keyboard[hidden],#crypto-task[hidden],#crypto-answer[hidden],#crypto-source[hidden],#crypto-retry[hidden]{display:none}
+#crypto-input-tray[hidden],#crypto-keyboard[hidden],.correspondence-quest[hidden],#crypto-answer[hidden],#crypto-source[hidden],#crypto-retry[hidden]{display:none}
 .crypto-key{min-width:0;min-height:44px;padding:4px 0;margin:0;font-size:1rem;font-weight:650}
 .crypto-key[data-used=true]{opacity:.64;text-decoration:underline}
 #crypto-plaintext{user-select:text;overflow-wrap:anywhere;white-space:pre-wrap}
 #crypto-copy{min-height:44px;margin:0}
-#crypto-task{border:1px solid currentColor;border-radius:10px;padding:12px;margin-top:12px}
+.correspondence-quest{border:1px solid currentColor;border-radius:10px;padding:12px;margin-top:12px}
 
 #crypto-board{align-content:flex-start;overflow:visible}
 #crypto-board:empty{display:none}
