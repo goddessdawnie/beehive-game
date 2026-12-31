@@ -3,10 +3,25 @@
 import {binaryPictureMask,binaryNonogramClues,decodePictureGrid} from './picture-grid.js';
 
 export function nonogramPuzzle(grid){
+ const colors=Array.from(decodePictureGrid(grid),pixel=>grid.palette[pixel]);
  return {width:grid.width,height:grid.height,clues:binaryNonogramClues(grid),
-  proof: Array.from(binaryPictureMask(grid)).join(''),
-  colors: Array.from(decodePictureGrid(grid),pixel=>grid.palette[pixel]),
-  title:grid.title};
+  proof:Array.from(binaryPictureMask(grid)).join(''),
+  colors,foregroundPalette:[...new Set(colors.filter(Boolean))],title:grid.title};
+}
+// Show artwork only where the player filled a square. A mistaken fill on
+// a background square looks just like any other fill, using a deterministic
+// color actually present in the artwork, rather than an error indicator.
+// Clearing, crossing out, restoring and redrawing all recompute from marks;
+// there is no hidden answer-color attribute on unmarked cells.
+export function nonogramMarkColor(puzzle,index,mark,finished=false){
+ if(finished)return puzzle.colors[index]??null;
+ if(mark!==1)return null;
+ const actual=puzzle.colors[index];
+ if(actual)return actual;
+ const palette=puzzle.foregroundPalette;
+ if(!palette.length)return '#513767';
+ const hash=Math.imul(index+1,0x9e3779b1)>>>0;
+ return palette[hash%palette.length];
 }
 export function validMarks(marks,size){
  return typeof marks==='string'&&marks.length===size&&/^[012]+$/.test(marks);

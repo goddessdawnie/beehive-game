@@ -5,7 +5,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
 import {analyzeBinaryNonogram} from '../js/picture-grid.js';
-import {nonogramPuzzle,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram} from '../js/nonogram.js';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram} from '../js/nonogram.js';
 
 const catalog=(await Promise.all((await readdir('assets/picture-grids')).filter(f=>f.endsWith('.json')).map(async f=>JSON.parse(await readFile('assets/picture-grids/'+f,'utf8'))))).flat().filter(g=>g.binaryNonogram==='solved');
 const map=new Map(catalog.map(g=>[g.id,g]));
@@ -19,6 +19,21 @@ test('all catalog masks are uniquely certified; clue/mark proof does not require
   const changed=(p.proof[0]==='0'?'1':'0')+p.proof.slice(1);
   assert.equal(nonogramSolved(p,changed),false);
   assert.equal(nonogramSolved(p,'x'+p.proof.slice(1)),false);
+ }
+});
+test('filled cells gradually show true colors; wrong fills look ordinary and other marks reveal nothing',()=>{
+ for(const grid of catalog){
+  const puzzle=nonogramPuzzle(grid);
+  for(let i=0;i<puzzle.colors.length;i++){
+   const actual=puzzle.colors[i],shown=nonogramMarkColor(puzzle,i,1);
+   assert.ok(puzzle.foregroundPalette.includes(shown),'every attempted fill uses a real foreground color');
+   if(actual)assert.equal(shown,actual,'correct fill reveals true color');
+   else assert.equal(shown,nonogramMarkColor(puzzle,i,1),'wrong fill is deterministic, not an error color');
+   assert.equal(nonogramMarkColor(puzzle,i,0),null);
+   assert.equal(nonogramMarkColor(puzzle,i,2),null);
+   assert.equal(nonogramMarkColor(puzzle,i,0,true),actual,'solution renders exact colors');
+  }
+  assert.equal(nonogramSolved(puzzle,puzzle.proof),true);
  }
 });
 test('fill/X/clear toggle and drag paint, validate local restore and cap history',()=>{

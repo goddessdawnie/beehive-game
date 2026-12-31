@@ -1,6 +1,6 @@
 import {loadPictureGrids,PICTURE_GRID_CATEGORIES} from './picture-grid.js';
-import {nonogramPuzzle,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram} from './nonogram.js';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261230-play-fix1';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram} from './nonogram.js?v=20261231-nonogram-color1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-nonogram-color1';
 import {playTaskLocation} from './play-task-location.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -97,7 +97,8 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
    const b=nodes[i],v=Number(marks[i]),x=i%puzzle.width,y=Math.floor(i/puzzle.width);
    b.dataset.mark=String(v);b.textContent=finished?'':v===2?'×':'';
    b.disabled=!!finished||busy;
-   if(finished&&puzzle.colors[i])b.style.setProperty('--ng-color',puzzle.colors[i]);
+   const color=nonogramMarkColor(puzzle,i,v,finished);
+   if(color)b.style.setProperty('--ng-color',color);
    else b.style.removeProperty('--ng-color');
    b.setAttribute('aria-label','Row '+(y+1)+' ('+(puzzle.clues.rows[y].join(', ')||'0')+'), column '+(x+1)+' ('+(puzzle.clues.columns[x].join(', ')||'0')+'): '+(finished?(puzzle.colors[i]?'filled':'empty'):['unknown','filled','crossed out'][v]));
   }

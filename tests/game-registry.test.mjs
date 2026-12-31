@@ -32,6 +32,7 @@ test('fresh Play shell version-matches coordinated cache-sensitive assets',()=>{
   assert.ok(read('js/'+file+'.js').includes('./play-task-exchange.js?v='+revision),'Nested shared dependency must also be cache-busted');
  }
  assert.ok(html.includes('./css/beehive.css?v='+revision));
+ assert.ok(read('js/nonogram-ui.js').includes('./nonogram.js?v='+revision),'Changed game logic must be cache-busted too');
 });
 test('owner can hide all three legacy links while keeping Wordle and our games',()=>{
  const hidden=['sudoku','wumpus','2048'];

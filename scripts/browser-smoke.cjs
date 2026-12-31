@@ -197,11 +197,14 @@ await page.route('**/*',route=>{
  // Model the browser's 600-second cache: bare Play URLs can still serve
  // the previous release even if index.html has updated. Correct versioned
  // imports fetch the current resources and never touch these stale copies.
- if(url===origin+'/js/game-registry.js'||url===origin+'/js/play-task-exchange.js'){
-  cachedOldHits.push(url);return route.fulfill({contentType:'application/javascript',body:url.endsWith('game-registry.js')?priorRegistry:priorExchange,headers:{'cache-control':'max-age=600'}});
+ if(url===origin+'/js/game-registry.js'||url===origin+'/js/play-task-exchange.js'||url===origin+'/js/nonogram.js'){
+  // Previous logic had no mark-color export. A bare import could otherwise
+  // return that cached incompatible module and stop the entire shell.
+  const prior=url.endsWith('game-registry.js')?priorRegistry:url.endsWith('play-task-exchange.js')?priorExchange:'export function nonogramPuzzle(){}';
+  cachedOldHits.push(url);return route.fulfill({contentType:'application/javascript',body:prior,headers:{'cache-control':'max-age=600'}});
  }
  const requested=new URL(url);
- if(requested.origin===origin&&/^\/js\/(?:game-registry|gem-vault-ui|nonogram-ui|play-task-exchange)\.js$/.test(requested.pathname)&&requested.searchParams.has('v'))currentPlayAssets.add(requested.pathname);
+ if(requested.origin===origin&&/^\/js\/(?:game-registry|gem-vault-ui|nonogram-ui|nonogram|play-task-exchange)\.js$/.test(requested.pathname)&&requested.searchParams.has('v'))currentPlayAssets.add(requested.pathname);
 
  if(url.endsWith('/functions/v1/kae-ambient')){
   ambientCalls++;
@@ -229,7 +232,7 @@ assert.equal(await page.locator('#coinledger').textContent(),'25 earned · 14 sp
 assert.equal(await page.evaluate(()=>window.tableReads.reward_ledger||0),0,'No historical reward rows are downloaded');
 assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='reward_ledger_totals').length),1,'Initial full refresh fetches one aggregate');
 assert.deepEqual(cachedOldHits,[],'No request uses a stale unversioned Play module URL');
-assert.deepEqual([...currentPlayAssets].sort(),['/js/game-registry.js','/js/gem-vault-ui.js','/js/nonogram-ui.js','/js/play-task-exchange.js']);
+assert.deepEqual([...currentPlayAssets].sort(),['/js/game-registry.js','/js/gem-vault-ui.js','/js/nonogram-ui.js','/js/nonogram.js','/js/play-task-exchange.js']);
 
 // Picture grids are infrastructure, not a new game or startup dependency.
 const pictureCatalog=await page.evaluate(async()=>{
@@ -1549,8 +1552,8 @@ await page.locator('#signin').click();
 await page.waitForFunction(()=>document.querySelector('#game:not(.hidden)')!==null && document.querySelector('#tasks .task strong')?.textContent==='Open task');
 assert.ok((await page.evaluate(()=>window.taskSelectCalls))>tasksBeforeAuth,'Sign-in fetches a fresh authenticated task snapshot');
 
-// Hidden Pictures integrates its own authenticated server receipt; no art
-// or title is rendered until the puzzle is genuinely solved.
+// Hidden Pictures integrates its own authenticated server receipt; only
+// player-filled cells show artwork, and the title waits for the solution.
 await page.locator('#tab-play').click();await page.locator('#open-nonogram').click();
 await page.waitForFunction(()=>!document.querySelector('#nonogram-new').disabled);
 await page.locator('#nonogram-new').click();
@@ -1563,12 +1566,43 @@ const ngState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mock-nonogr
 const firstNg=await ngState();
 
 assert.equal(firstNg.balance,500,'First picture free');
+const firstColors=await page.evaluate(async()=>{
+ const st=JSON.parse(localStorage.getItem('mock-nonogram-'+window.authUser.id));
+ const {loadPictureGrids,decodePictureGrid}=await import(location.origin+'/js/picture-grid.js');
+ const image=(await loadPictureGrids({categories:[st.category]})).find(g=>g.id===st.picture_id);
+ return Array.from(decodePictureGrid(image),v=>image.palette[v]);
+});
+const actualCell=firstColors.findIndex(Boolean),wrongCell=firstColors.findIndex(c=>!c),actualColor=firstColors[actualCell];
+const cellColor=i=>ngCells.nth(i).evaluate(n=>n.style.getPropertyValue('--ng-color'));
+const rgbOf=hex=>'rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';
+assert.ok(actualCell>=0&&wrongCell>=0);
+await ngCells.nth(actualCell).click();
+assert.equal(await cellColor(actualCell),actualColor,'A correct fill shows its actual picture color immediately');
+assert.equal(await ngCells.nth(actualCell).evaluate(n=>getComputedStyle(n).backgroundColor),rgbOf(actualColor));
+assert.equal(await ngCells.evaluateAll(all=>all.filter(n=>n.style.getPropertyValue('--ng-color')).length),1,'Unmarked cells expose no target colors');
+await ngCells.nth(wrongCell).click();
+const wrongColor=await cellColor(wrongCell);
+assert.ok(firstColors.includes(wrongColor)&&wrongColor,'A mistaken fill gets a plausible actual palette color');
+assert.equal(await ngCells.nth(wrongCell).evaluate(n=>getComputedStyle(n).backgroundColor),rgbOf(wrongColor));
+assert.match(await ngCells.nth(wrongCell).getAttribute('aria-label'),/: filled$/,'Incorrect fill announces ordinary filled state');
+assert.equal(await page.locator('#nonogram-board').getAttribute('data-reveal'),'false');
+assert.equal((await ngState()).solved,false);assert.equal((await ngState()).balance,500);
+await page.locator('#nonogram-undo').click();assert.equal(await cellColor(wrongCell),'','Undo conceals the wrong fill again');
+await ngCells.nth(wrongCell).click();assert.equal(await cellColor(wrongCell),wrongColor,'Mistaken-fill color stays stable on replay');
+await page.locator('#nonogram-undo').click();await page.locator('#nonogram-undo').click();
+assert.equal(await cellColor(actualCell),'','Undo conceals the correct fill again');
+await page.locator('#nonogram-modes button[data-mode="2"]').click();await ngCells.nth(actualCell).click();
+assert.equal(await cellColor(actualCell),'','Crossing out a true target reveals no color');
+await page.locator('#nonogram-undo').click();await page.locator('#nonogram-modes button[data-mode="1"]').click();
+assert.ok(await ngCells.evaluateAll(all=>all.every(n=>!n.style.getPropertyValue('--ng-color'))));
+
 await ngCells.nth(0).click();
 assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1');
+const savedMarkColor=await cellColor(0);assert.ok(savedMarkColor);
 await page.locator('#nonogram-modes button[data-mode="2"]').click();
 await ngCells.nth(1).click();assert.equal(await ngCells.nth(1).getAttribute('data-mark'),'2');
 await page.locator('#nonogram-undo').click();assert.equal(await ngCells.nth(1).getAttribute('data-mark'),'0');
-await page.locator('#nonogram-restart').click();assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'0');
+await page.locator('#nonogram-restart').click();assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'0');assert.equal(await cellColor(0),'');
 await page.locator('#nonogram-undo').click();assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1');
 await page.locator('#nonogram-modes button[data-mode="1"]').click();
 // A physical pointer swipe is a single undo transaction.
@@ -1577,6 +1611,7 @@ const ngStart=await ngCells.nth(16).boundingBox(),ngEnd=await ngCells.nth(19).bo
 await page.mouse.move(ngStart.x+ngStart.width/2,ngStart.y+ngStart.height/2);await page.mouse.down();
 await page.mouse.move(ngEnd.x+ngEnd.width/2,ngEnd.y+ngEnd.height/2,{steps:8});await page.mouse.up();
 assert.deepEqual(await ngCells.evaluateAll(all=>all.slice(16,20).map(n=>n.dataset.mark)),['1','1','1','1']);
+assert.ok(await ngCells.evaluateAll(all=>all.slice(16,20).every(n=>n.style.getPropertyValue('--ng-color'))),'Dragged fills reveal color');
 await page.locator('#nonogram-undo').click();assert.deepEqual(await ngCells.evaluateAll(all=>all.slice(16,20).map(n=>n.dataset.mark)),['0','0','0','0']);
 if(viewport.width<500){
  assert.ok(await page.locator('#nonogram-board').evaluate(n=>n.getBoundingClientRect().right<=innerWidth),'Fitted nonogram stays within phone viewport');
@@ -1586,6 +1621,7 @@ if(viewport.width<500){
 }
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-nonogram').click();
 await ngCells.first().waitFor();assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1','Owner progress resumes after reload');
+assert.equal(await cellColor(0),savedMarkColor,'Same fill color resumes after reload');
 // Opening a replacement menu is not itself a spend or abandonment.
 await page.locator('#nonogram-new').click();
 await page.locator('#nonogram-menu').waitFor();
@@ -1617,7 +1653,13 @@ await page.evaluate(async()=>{
 });
 await page.waitForFunction(()=>document.querySelector('#nonogram-reward').textContent.includes('+1 coin'));
 assert.ok(await page.locator('#nonogram-title').isVisible());
-assert.ok(await ngCells.evaluateAll(g=>g.some(n=>n.style.getPropertyValue('--ng-color'))));
+const solvedColors=await page.evaluate(async()=>{
+ const st=JSON.parse(localStorage.getItem('mock-nonogram-'+window.authUser.id));
+ const {loadPictureGrids,decodePictureGrid}=await import(location.origin+'/js/picture-grid.js');
+ const image=(await loadPictureGrids({categories:[st.category]})).find(g=>g.id===st.picture_id);
+ return Array.from(decodePictureGrid(image),v=>image.palette[v]??'');
+});
+assert.deepEqual(await ngCells.evaluateAll(cells=>cells.map(n=>n.style.getPropertyValue('--ng-color'))),solvedColors,'Finished board exactly reproduces the full picture');
 assert.equal((await ngState()).balance,493);
 assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Nonogram never uses unrelated daily Play claims');
 await page.locator('#back-nonogram').click();await page.locator('#tab-tasks').click();
