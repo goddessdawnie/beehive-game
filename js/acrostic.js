@@ -1,7 +1,7 @@
 // Acrostic v1 shares the established cipher alphabet, seeded random generator and
 // quote proof; displayed numbers are the 1-based positions of cipher letters.
 import {ALPHABET,normalized,rng,substitution,encode,decode,validMessage,validSeed} from './cryptogram.js';
-import {CLUE_POOL} from './acrostic-clues.js?v=20261231-acrostic1';
+import {CLUE_POOL} from './acrostic-clues.js?v=20261231-acrostic2';
 export const GRADES=Object.freeze(['Gentle','Classic','Tricky','Fiendish']);
 const letters=s=>[...new Set(normalized(s).match(/[A-Z]/g)||[])];
 const number=c=>ALPHABET.indexOf(c)+1;
@@ -54,8 +54,77 @@ export function acrosticClues(line,seed,grade='Classic'){
  for(let i=out.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[out[i],out[j]]=[out[j],out[i]];}
  return out.map(({word,definition,tier})=>({word,definition,tier,cipher:encodeNumbers(word,seed)}));
 }
-export function makeAcrostic(line,seed,grade){
- const clues=acrosticClues(line,seed,grade),cipher=encodeNumbers(line,seed);
+// V1 above remains frozen for already saved puzzles with no explicit word list.
+// New boards remember only ten sets of words, not their quotes or answers.
+export const CLUE_COOLDOWN=10;
+const maxClues=26;
+const bank=new Map(CLUE_POOL.map(v=>[v.word,v]));
+export function recentClueBoards(value){
+ return Array.isArray(value)?value.slice(0,CLUE_COOLDOWN).filter(row=>Array.isArray(row)&&row.length<=maxClues&&row.length>0&&row.every(w=>bank.has(w))).map(row=>[...new Set(row)]):[];
+}
+export function rememberClueBoard(history,words){
+ const recent=recentClueBoards(history);
+ if(!Array.isArray(words)||!words.length||words.length>maxClues||words.some(w=>!bank.has(w)))return recent;
+ if(JSON.stringify(recent[0])===JSON.stringify(words))return recent;
+ return [words.slice(),...recent].slice(0,CLUE_COOLDOWN);
+}
+export function variedAcrosticClues(line,seed,grade,recent=[]){
+ if(!validMessage(line)||!validSeed(seed)||!GRADES.includes(grade))throw Error('Invalid acrostic source');
+ const random=rng(seed^0xd86af295),target=new Set(letters(line)),uncovered=new Set(target);
+ const maxTier={Gentle:1,Classic:2,Tricky:3,Fiendish:3}[grade],minTier={Gentle:1,Classic:1,Tricky:2,Fiendish:3}[grade];
+ const age=new Map();
+ recentClueBoards(recent).forEach((row,i)=>row.forEach(w=>{if(!age.has(w))age.set(w,i);}));
+ const pool=CLUE_POOL.filter(v=>v.tier<=maxTier&&letters(v.word).some(c=>target.has(c))).map(v=>({...v,letters:letters(v.word),age:age.get(v.word)??CLUE_COOLDOWN}));
+ const out=[];
+ // Choose the most constrained remaining letter first, then sample a word
+ // instead of repeatedly winning a deterministic long-word score contest.
+ // Fresh words always outrank cooled words. Relax only for unavoidable
+ // letter coverage, preferring the word least recently encountered.
+ function pick(options,coverage){
+  const oldest=Math.max(...options.map(v=>v.age));
+  const eligible=options.filter(v=>v.age===oldest);
+  const weights=eligible.map(v=>{
+   const n=v.letters.filter(c=>coverage.has(c)).length;
+   return (v.tier>=minTier?3:1)*(1+n*n);
+  });
+  let draw=random()*weights.reduce((a,b)=>a+b,0);
+  for(let i=0;i<eligible.length;i++){draw-=weights[i];if(draw<0)return eligible[i];}
+  return eligible.at(-1);
+ }
+ while(uncovered.size){
+  const options=pool.filter(v=>!out.includes(v)&&v.letters.some(c=>uncovered.has(c)));
+  const constrained=[...uncovered].map(c=>({c,options:options.filter(v=>v.letters.includes(c))}));
+  constrained.sort((a,b)=>a.options.filter(v=>v.age===CLUE_COOLDOWN).length-b.options.filter(v=>v.age===CLUE_COOLDOWN).length||a.options.length-b.options.length);
+  if(!constrained[0].options.length)throw Error('Clue pool cannot cover the quote');
+  const v=pick(constrained[0].options,uncovered);out.push(v);for(const c of v.letters)uncovered.delete(c);
+ }
+ const minimum={Gentle:9,Classic:8,Tricky:8,Fiendish:8}[grade];
+ while(out.length<minimum){
+  const options=pool.filter(v=>!out.includes(v));
+  if(!options.length)break;
+  const fresh=options.filter(v=>v.age===CLUE_COOLDOWN);
+  // No repeats just to reach the preferred count if coverage is complete.
+  if(!fresh.length)break;
+  out.push(pick(fresh,new Set()));
+ }
+ for(let i=out.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[out[i],out[j]]=[out[j],out[i]];}
+ return out.map(({word,definition,tier})=>({word,definition,tier,cipher:encodeNumbers(word,seed)}));
+}
+function savedClues(line,seed,grade,words){
+ const maxTier={Gentle:1,Classic:2,Tricky:3,Fiendish:3}[grade],target=new Set(letters(line));
+ if(!validMessage(line)||!validSeed(seed)||!GRADES.includes(grade)||!Array.isArray(words)||words.length<1||words.length>maxClues||new Set(words).size!==words.length)throw Error('Invalid saved clues');
+ const clues=words.map(w=>{
+  const v=bank.get(w);
+  if(!v||v.tier>maxTier||!letters(w).some(c=>target.has(c)))throw Error('Invalid saved clue word');
+  return {...v,cipher:encodeNumbers(w,seed)};
+ });
+ const covered=new Set(clues.flatMap(v=>letters(v.word)));
+ if([...target].some(c=>!covered.has(c)))throw Error('Incomplete saved clues');
+ return clues;
+}
+export function makeAcrostic(line,seed,grade,options){
+ const clues=options?.words!==undefined?savedClues(line,seed,grade,options.words):options?variedAcrosticClues(line,seed,grade,options.recent):acrosticClues(line,seed,grade);
+ const cipher=encodeNumbers(line,seed);
  const union=[...new Set((cipher+' '+clues.map(c=>c.cipher).join(' ')).match(/[A-Z]/g))];
  return {cipher,clues,used:union};
 }

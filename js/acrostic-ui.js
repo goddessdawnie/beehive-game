@@ -1,5 +1,5 @@
 import {ALPHABET,drawKindFor,FRESH_KINDS,seedForKind,localMessage,validMessage,validSeed,stockFormula,repeatedPhrase,fingerprint,LABELS,rng} from './cryptogram.js';
-import {GRADES,makeAcrostic,clueNumber,assign,checkedGuesses,acrosticSolved,acrosticHint,acrosticGivens,quoteClaim} from './acrostic.js?v=20261231-acrostic1';
+import {GRADES,makeAcrostic,clueNumber,assign,checkedGuesses,acrosticSolved,acrosticHint,acrosticGivens,quoteClaim,recentClueBoards,rememberClueBoard} from './acrostic.js?v=20261231-acrostic2';
 const PREFIX='beehive.acrostic.v1.';
 const safeGet=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
 const safeSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
@@ -7,19 +7,20 @@ const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const choices=['quote','original','humor','inspiration','dragon','personal'];
 export function createAcrosticUI({el,request,confirmAction=message=>window.confirm(message),seed=randomSeed,uuid=()=>crypto.randomUUID()}){
  const by=id=>el('acro-'+id),panel=el('play-acrostic'),doc=panel.ownerDocument;
- let owner=null,epoch=0,state=null,puzzle=null,selected=-1,tiles=[],busy=false,ready=false,feedback='',fixed={},recent=[],phrases=[];
+ let owner=null,epoch=0,state=null,puzzle=null,selected=-1,tiles=[],busy=false,ready=false,feedback='',fixed={},recent=[],phrases=[],clueRecent=[];
  const storage=()=>PREFIX+owner,done=()=>!!state&&!!puzzle&&acrosticSolved(puzzle,state.guesses,state.line);
  function persist(){if(owner&&state&&!safeSet(storage(),state))feedback='Local storage unavailable; keep this puzzle open.';}
  function text(id,value){by(id).textContent=value;}
  function button(label,klass,fn){const b=doc.createElement('button');b.type='button';b.className=klass;b.textContent=label;b.onclick=fn;return b;}
+ function modelFor(value){return makeAcrostic(value.line,value.seed,value.grade,value.clueWords===undefined?undefined:{words:value.clueWords});}
  function resetModel(){
-  puzzle=state?makeAcrostic(state.line,state.seed,state.grade):null;
+  puzzle=state?modelFor(state):null;
   fixed=state?acrosticGivens(puzzle,state.seed,state.grade):{};
   selected=-1;tiles=[];
  }
  function restore(value){
   if(!value||!validMessage(value.line)||!validSeed(value.seed)||!GRADES.includes(value.grade)||typeof value.id!=='string'||typeof value.dynamic!=='boolean'||!checkedGuesses(value.guesses))return null;
-  try{const p=makeAcrostic(value.line,value.seed,value.grade),givens=acrosticGivens(p,value.seed,value.grade);if(Object.entries(givens).some(([k,v])=>value.guesses[k]!==v)||Object.keys(value.guesses).some(k=>!p.used.includes(k)))return null;
+  try{const p=modelFor(value),givens=acrosticGivens(p,value.seed,value.grade);if(Object.entries(givens).some(([k,v])=>value.guesses[k]!==v)||Object.keys(value.guesses).some(k=>!p.used.includes(k)))return null;
    value.history=Array.isArray(value.history)?value.history.filter(checkedGuesses).slice(-60):[];return value;
   }catch{return null;}
  }
@@ -28,6 +29,8 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
   owner=who;epoch++;state=who?restore(safeGet(storage())):null;resetModel();ready=false;busy=false;feedback='';
   recent=who?safeGet(storage()+'.recent')??[]:[];phrases=who?safeGet(storage()+'.phrases')??[]:[];
   if(!Array.isArray(recent))recent=[];if(!Array.isArray(phrases))phrases=[];
+  clueRecent=who?recentClueBoards(safeGet(storage()+'.clueRecent')):[];
+  if(puzzle){clueRecent=rememberClueBoard(clueRecent,puzzle.clues.map(c=>c.word));safeSet(storage()+'.clueRecent',clueRecent);}
   render();
  }
  function select(index,scroll=false){
@@ -123,9 +126,11 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
     if(!content){s=seedForKind(s,'quote');content=localMessage(s);}
    }
    if(owner!==who||epoch!==e)return;
-   const fresh=makeAcrostic(content.line,s,grade),guesses=acrosticGivens(fresh,s,grade);
+   const fresh=makeAcrostic(content.line,s,grade,{recent:clueRecent}),guesses=acrosticGivens(fresh,s,grade);
    const hash=await fingerprint(content.line);if(owner!==who||epoch!==e)return;
-   state={...content,seed:s,grade,id,dynamic,guesses,history:[],receipt:null};resetModel();
+   const clueWords=fresh.clues.map(c=>c.word);
+   state={...content,seed:s,grade,id,dynamic,guesses,history:[],receipt:null,clueWords};resetModel();
+   clueRecent=rememberClueBoard(clueRecent,clueWords);safeSet(storage()+'.clueRecent',clueRecent);
    recent=[hash,...recent.filter(x=>x!==hash)].slice(0,100);phrases=[content.line,...phrases.filter(x=>x!==content.line)].slice(0,24);
    safeSet(storage()+'.recent',recent);safeSet(storage()+'.phrases',phrases);
    persist();

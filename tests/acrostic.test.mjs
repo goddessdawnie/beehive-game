@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
 import {CLUE_POOL} from '../js/acrostic-clues.js';
-import {GRADES,makeAcrostic,numberSubstitution,clueNumber,numberKey,assign,checkedGuesses,acrosticGivens,acrosticHint,acrosticSolved,quoteClaim} from '../js/acrostic.js';
+import {GRADES,makeAcrostic,numberSubstitution,clueNumber,numberKey,assign,checkedGuesses,acrosticGivens,acrosticHint,acrosticSolved,quoteClaim,rememberClueBoard,recentClueBoards,CLUE_COOLDOWN} from '../js/acrostic.js';
 import {ALPHABET,localMessage,normalized,proof,fingerprint,decode,validMessage} from '../js/cryptogram.js';
 const pangram='The quick brown fox jumps over the lazy dog of the kingdom.';
 const inverse=s=>Object.fromEntries(Object.entries(numberSubstitution(s)).map(([p,k])=>[k,p]));
@@ -39,6 +39,39 @@ test('deterministic on-demand clues cover every quotation letter with a shared n
  }
  assert.ok(signatures.size>170);assert.ok(variants.size>20);
  for(const grade of GRADES){const p=makeAcrostic(pangram,321,grade);assert.equal(p.used.length,26);}
+});
+test('new puzzles avoid recently seen words without sacrificing coverage; exact saved words survive history changes',()=>{
+ for(const grade of GRADES){
+  let history=[],repeated=0,legacyRepeated=0,legacyHistory=[];
+  for(let n=1;n<=80;n++){
+   const seed=n*127199,line=localMessage(seed).line;
+   const old=makeAcrostic(line,seed,grade),p=makeAcrostic(line,seed,grade,{recent:history});
+   const words=p.clues.map(c=>c.word),oldWords=old.clues.map(c=>c.word);
+   const seen=new Set(history.flat()),oldSeen=new Set(legacyHistory.flat());
+   repeated+=words.filter(w=>seen.has(w)).length;legacyRepeated+=oldWords.filter(w=>oldSeen.has(w)).length;
+   assert.deepEqual(p,makeAcrostic(line,seed,grade,{recent:history}));
+   assert.deepEqual(p,makeAcrostic(line,seed,grade,{words}));
+   assert.ok(p.clues.length>=8&&p.clues.length<=18);
+   const covered=new Set(p.clues.flatMap(c=>[...c.cipher]));
+   assert.ok([...p.cipher.match(/[A-Z]/g)].every(c=>covered.has(c)));
+   assert.ok(acrosticSolved(p,inverse(seed),line));
+   // Any repeat must be necessary for at least one quote letter lacking a
+   // fresh option in the eligible bank, never an optional filler.
+   const maxTier={Gentle:1,Classic:2,Tricky:3,Fiendish:3}[grade];
+   for(const w of words.filter(w=>seen.has(w))){
+    assert.ok([...w].some(c=>normalized(line).includes(c)&&!CLUE_POOL.some(v=>v.tier<=maxTier&&!seen.has(v.word)&&v.word.includes(c))),w);
+   }
+   history=rememberClueBoard(history,words);legacyHistory=rememberClueBoard(legacyHistory,oldWords);
+   assert.ok(history.length<=CLUE_COOLDOWN);
+   assert.deepEqual(rememberClueBoard(history,words),history,'reloading does not advance cooldown');
+  }
+  assert.ok(repeated<legacyRepeated/3,grade+' must materially reduce repetition');
+  if(grade==='Fiendish'||grade==='Tricky')assert.equal(repeated,0);
+ }
+ assert.deepEqual(recentClueBoards(['invalid',null,["NOTINBANK"]]),[]);
+ const p=makeAcrostic(pangram,77,'Fiendish',{recent:[['WELTSCHMERZ']]});
+ assert.ok(!p.clues.some(c=>c.word==='WELTSCHMERZ'));
+ assert.throws(()=>makeAcrostic(pangram,77,'Fiendish',{words:['WELTSCHMERZ']}));
 });
 test('number assignment supports clue-only letters and bidirectional completion, hint and reward proof',()=>{
  const seed=17,line='A cat sat near a lamp and ate the last tender tart.';
