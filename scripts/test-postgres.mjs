@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Client} from 'pg';
 import {testRest} from './test-rest.mjs';
+import {testPixelPaintNative} from './test-pixel-paint-native.mjs';
 import {testNonogramNative} from './test-nonogram-native.mjs';
 import {initializeFixture} from '../tests/database-fixture.mjs';
 
@@ -530,6 +531,7 @@ try{
  console.log('PASS routine retention lock contention, currency provenance and idempotency');
 
  await testNonogramNative(a,b,observer,blocked);
+ await testPixelPaintNative(a,b,observer,blocked);
  console.log('All native concurrency checks passed.');
  if(process.env.BEE_TEST_REST==='yes')await testRest(observer,url.toString(),owner,other);
 }finally{

@@ -63,6 +63,38 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);
  if(name==='nonogram'&&['task','buy','reroll'].includes(args.p_action)||name==='gem_vault'&&['task1','task2','buy','buy2','reroll'].includes(args.p_action))
   window.exchangeMutations.push({game:name,action:args.p_action,slot:args.p_offer_slot??null});
+ if(name==='pixel_paint'){
+ const key='mock-pixel-paint-'+window.authUser?.id;
+ let st=JSON.parse(localStorage.getItem(key)||'null'), awarded=false,charged=false,task_redeemed=false;
+ const action=args.p_action;
+ const fresh=()=>({instance_id:crypto.randomUUID(),version:0,picture_id:'paint-fixture',picture_grid:{id:'paint-fixture',title:'Paint fixture',version:1,width:16,height:16,palette:[null,'#773399'],rows:Array(16).fill('1'.repeat(16))},width:16,filled:Array(256).fill(false),columns:[[{id:1,color:1,amount:18},{masked:true,count:3}],[{id:2,color:1,amount:18}],[{id:3,color:1,amount:18}],[{id:4,color:1,amount:18}]],tray:[],overflow:[],stuck:null,solved:false,pending_id:null,task_offers:[],menu_version:0,balance:500,coin_cost:50,reroll_cost:10,seen_count:1,catalog_count:1});
+ if(action==='new'&&!st)st=fresh();
+ if(!st)return {data:{instance_id:null,version:0,balance:500,coin_cost:50,seen_count:0,catalog_count:1},error:null};
+ if(args.p_instance===st.instance_id&&args.p_version===st.version){
+  if(action==='pour'){
+   const t=args.p_target-1,slot=st.columns.findIndex(c=>c[0]?.id===args.p_bucket);
+   const tray=st.tray.findIndex(b=>b.id===args.p_bucket),over=st.overflow.findIndex(b=>b.id===args.p_bucket);
+   if(t<0||st.filled[t])return {data:null,error:{message:'Invalid target'}};
+   for(let i=t;i>=Math.max(0,t-17);i--)st.filled[i]=true;
+   if(slot>=0)st.columns[slot]=[{id:10+st.version,color:1,amount:18}];
+   else if(tray>=0)st.tray.splice(tray,1);
+   else if(over>=0)st.overflow.splice(over,1);
+   st.version++;
+  }
+  if(action==='park'){
+   const slot=st.columns.findIndex(c=>c[0]?.id===args.p_bucket);
+   if(slot<0)return {data:null,error:{message:'Bad bucket'}};
+   const b=st.columns[slot][0];st.columns[slot]=[{id:10+st.version,color:1,amount:18}];
+   if(st.tray.length<5)st.tray.push(b);else st.stuck=b;st.version++;
+  }
+  if(action==='prepare'&&st.stuck&&!st.pending_id){st.pending_id=crypto.randomUUID();st.task_offers=[{slot:1,title:'Wipe counter',difficulty:'tiny'},{slot:2,title:'Wash dishes',difficulty:'medium'},{slot:3,title:'Clear desk',difficulty:'tiny'}];st.version++;}
+  if(action==='buy'&&st.stuck&&st.pending_id&&args.p_expected_cost===50){st.balance-=50;charged=true;}
+  if(action==='task'&&st.stuck&&st.pending_id&&args.p_offer_slot===2){st.balance+=3;task_redeemed=true;}
+  if(charged||task_redeemed){window.exchangeMutations.push({game:'pixel_paint',action,slot:args.p_offer_slot});st.overflow.push(st.stuck);st.stuck=null;st.pending_id=null;st.task_offers=[];st.version++;}
+  if(action==='restart')st={...fresh(),instance_id:st.instance_id,version:st.version+1,balance:st.balance};
+ }
+ localStorage.setItem(key,JSON.stringify(st));return {data:{...st,awarded,charged,task_redeemed,reroll_charged:false},error:null};
+ }
  if(name==='nonogram'){
  const ngKey='mock-nonogram-'+window.authUser?.id;
  const state=JSON.parse(localStorage.getItem(ngKey)||'{"instance_id":null,"picture_id":null,"category":null,"solved":false,"pending_id":null,"task_offers":[],"balance":500,"coin_cost":50,"menu_version":0,"reroll_cost":10,"seen_count":0,"catalog_count":64,"done":[],"seen":[],"rerolls":{}}');
@@ -343,7 +375,7 @@ await page.evaluate(()=>window.registryRows=['sudoku','wumpus','2048'].map(game_
 await page.locator('#tab-play').click();
 await page.waitForFunction(()=>['sudoku','wumpus','2048'].every(k=>document.querySelector('#open-'+k)?.disabled));
 for(const game of ['sudoku','wumpus','2048'])assert.equal(await page.locator('#open-'+game).isVisible(),false);
-for(const game of ['three','wordle','kaedoku','gem-vault','cryptogram','nonogram'])assert.equal(await page.locator('#open-'+game).isVisible(),true);
+for(const game of ['three','wordle','kaedoku','gem-vault','cryptogram','nonogram','pixel-paint'])assert.equal(await page.locator('#open-'+game).isVisible(),true);
 await page.evaluate(()=>{window.registryRows=[{game_key:'sudoku',enabled:false}];document.dispatchEvent(new Event('visibilitychange'));});
 await page.waitForFunction(()=>!document.querySelector('#open-wumpus').disabled&&!document.querySelector('#open-2048').disabled);
 await page.locator('#open-three').click();
@@ -1963,7 +1995,39 @@ assert.equal((await ngState()).picture_id,'atlas-0999999','Fresh shared DB pictu
 assert.equal(await ngCells.count(),256);
 assert.equal((await ngState()).balance,balanceBeforeRefillWait-50);
 
-await page.locator('#back-nonogram').click();await page.locator('#tab-tasks').click();
+await page.locator('#back-nonogram').click();
+await page.locator('#open-pixel-paint').click();
+await page.locator('#pp-new').click();
+await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell').length===256);
+assert.equal(await page.locator('#pp-board .pp-cell[data-state="open"]').count(),32);
+assert.equal(await page.locator('#pp-supply .pp-masked').first().textContent(),'▤ 3');
+assert.equal(await page.locator('#pp-tray .pp-empty').count(),5);
+await page.locator('#pp-supply button.pp-bucket').first().click();
+assert.equal(await page.locator('#pp-board .pp-cell[data-match="true"]').count(),32);
+await page.locator('#pp-board .pp-cell').nth(255).click();
+await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell[data-state="filled"]').length===18);
+const ppState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mock-pixel-paint-'+window.authUser.id)));
+assert.equal((await ppState()).filled.filter(Boolean).length,18);
+await page.locator('#back-pixel-paint').click();await page.locator('#open-pixel-paint').click();
+await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell[data-state="filled"]').length===18);
+for(let i=0;i<6;i++){
+ await page.locator('#pp-supply button.pp-bucket').first().click();
+ await page.locator('#pp-park').click();
+ await page.waitForFunction(n=>JSON.parse(localStorage.getItem('mock-pixel-paint-'+window.authUser.id)).tray.length>=Math.min(n,5),i+1);
+ await page.waitForFunction(()=>!document.querySelector('#pp-status')?.textContent.includes('Working'));
+}
+await page.locator('#pp-task-unlock-slot-2').waitFor();
+assert.equal(await page.locator('#pp-tray .pp-empty').count(),0);
+await page.locator('#pp-task-unlock-slot-2').click();
+await page.locator('#pp-confirm-buy').waitFor();
+await page.locator('#pp-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#pp-overflow .pp-bucket')!==null);
+assert.equal((await ppState()).overflow.length,1);
+assert.equal((await ppState()).balance,503);
+assert.match(await page.locator('#pp-seen').textContent(),/Gathering more/);
+assert.ok((await page.evaluate(()=>window.pictureRefillCalls)).some(x=>x.game==='pixel-paint'));
+assert.equal(await page.locator('#pp-rescue').isHidden(),true);
+await page.locator('#back-pixel-paint').click();await page.locator('#tab-tasks').click();
 // The nonogram reload restores the default Today filter; reestablish the
 // preceding authentication scenario's Anytime task selection.
 await page.locator('[data-filter="anytime"]').click();

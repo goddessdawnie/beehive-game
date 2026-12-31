@@ -70,4 +70,14 @@ export async function testNonogramRest(db,request){
  assert.equal((await call('claim',out.instance_id,{p_marks:mask})).awarded,false);
  assert.ok((await request('nonogram_catalog',owner,undefined,{'Accept-Profile':'bee'})).status>=400);
  console.log('PASS authenticated HTTP Nonogram issuance, stale quote, unlock retry, claim and privacy');
+ const paintBody=(action,s=null,extra={})=>({p_action:action,p_instance:s?.instance_id??null,p_version:s?.version??0,p_size:16,p_bucket:null,p_target:null,p_location:'Florence',p_offer_slot:null,p_expected_cost:null,p_menu_version:null,p_reroll_id:null,...extra});
+ assert.ok((await request('rpc/pixel_paint',null,paintBody('status'))).status>=400);
+ const paint=(await request('rpc/pixel_paint',owner,paintBody('new'))).data;
+ assert.equal(paint.picture_id,'beehive-kae-portrait-v1');assert.equal(paint.width,16);
+ assert.equal((await request('rpc/pixel_paint',other,paintBody('status'))).data.instance_id,null);
+ const parked=await request('rpc/pixel_paint',owner,paintBody('park',paint,{p_bucket:paint.columns.find(c=>c[0])[0].id}));
+ assert.equal(parked.status,200);assert.equal(parked.data.tray.length,1);
+ assert.ok((await request('pixel_paint_progress',owner,undefined,{'Accept-Profile':'bee'})).status>=400);
+ console.log('PASS authenticated HTTP Paintworks, owner isolation and hidden supply privacy');
+
 }

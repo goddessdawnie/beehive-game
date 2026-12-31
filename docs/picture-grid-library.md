@@ -123,12 +123,12 @@ mask catalog by the trusted importer; do not insert client-authored proofs.
   authenticated `picture_grid_read` RPC (`p_id`, or `p_category`,
   `p_after`, `p_limit`). It includes starter and harvested images. Generic
   refill registration must add that game's authoritative unseen check;
-  nonogram is the first supported adapter. Keep each game's entitlement,
+  nonogram and pixel-paint are supported adapters. Pixel Paint uses both native 16×16 and 32×32 grids; 16×16 can scale to 32×32. The original Kae prototype portrait is a native 32×22 image padded to 32×32 in the shared library, with its original stone background retained for paint and transparent background for other consumers. It is not a certified nonogram. Keep each game's entitlement,
   reward rules and eligibility independent.
 - Nonogram receipts carry the selected stored grid; old static receipts
   still load from the original assets. Replenishment consumes one bounded
   free server invocation per exhausted batch and no extra coin/task cost.
 
 Deferred by Dawn: user-facing upload/resize/color simplifier, private
-personal grid saving, additional puzzle games, and printable diamond-dot/cross-stitch/
+personal grid saving, further puzzle games, and printable diamond-dot/cross-stitch/
 journal templates. Build these as consumers of this shared contract.

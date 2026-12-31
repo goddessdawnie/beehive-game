@@ -1,7 +1,7 @@
 # Play Task Exchange: adding a freemium-style benefit
 
 Beehive has one private task/coin exchange, not separate chore mechanics in each
-game. **Gem Vault and Kae’s Hidden Pictures (Nonograms) currently use task/coin unlocks.** Cryptograms
+game. **Gem Vault, Kae’s Hidden Pictures (Nonograms), and Kae’s Paintworks use task/coin unlocks.** Cryptograms
 share real-task candidate selection, not the paid-assistance mechanic; their solved
 message, task actions, creative generation and bonus remain unchanged.
 
@@ -109,3 +109,5 @@ Game status returns `menu_version` and `reroll_cost`; task confirmation calls
 version, including a versionless old client after reroll, cannot redeem a
 substituted task. A completed entitlement's retry still restores the receipt.
 The original location snapshot and any redeemed task links are retained.
+
+Paintworks reserves three offers only when a sixth leftover bucket cannot fit into the five-slot tray. The server validates the active board/version and pending overflow, then atomically redeems a task or spends 50 coins to put that exact bucket into a temporary non-reusable slot. The slot disappears when emptied. Rerolls use the existing 10-coin menu/version contract. Restart is free, abandons unused offers without removing completed task links or undoing legitimate debits. New pictures are free; source-generated supply has a certified no-rescue witness.
