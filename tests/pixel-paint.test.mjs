@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
-import {paintPicture,paintFrontier} from '../js/pixel-paint.js';
+import {paintPicture,paintFrontier,nearestPaintTarget} from '../js/pixel-paint.js';
 
 test('paint frontier exposes only bottom two rows and orthogonal neighbors',()=>{
  const f=Array(16).fill(false);
@@ -14,6 +14,18 @@ test('paint frontier exposes only bottom two rows and orthogonal neighbors',()=>
  const p=paintPicture(grid,32);assert.equal(p.colors.length,1024);
  assert.deepEqual(p.colors.slice(0,32),Array(16).fill(0).concat(Array(16).fill(1)));
 });
+test('paint tap snaps only to nearest accessible matching color',()=>{
+ const f=Array(16).fill(false),colors=Array(16).fill(0);
+ colors[8]=colors[10]=colors[4]=1;
+ assert.equal(nearestPaintTarget(f,4,colors,1,10),10);
+ assert.equal(nearestPaintTarget(f,4,colors,1,9),8); // deterministic tie
+ assert.equal(nearestPaintTarget(f,4,colors,1,4),8); // locked matching dot
+ f[8]=true;
+ assert.equal(nearestPaintTarget(f,4,colors,1,8),4); // filled tap; closest exposed
+ assert.equal(nearestPaintTarget(f,4,colors,2,8),-1); // no matching frontier
+ assert.equal(nearestPaintTarget(f,4,colors,1,-1),-1);
+});
+
 test('server paint: deterministic certified witness, exact supply conservation, owner isolation, overflow rescue and replay',async()=>{
  const db=new PGlite(),owner=randomUUID(),other=randomUUID();
  const q=async(sql,params=[])=> (await db.query(sql,params)).rows;

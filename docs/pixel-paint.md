@@ -13,7 +13,7 @@ moves. The buckets are distributed in four independent ordered columns; a
 witness can always consume the exact buckets in generation order without tray
 space. A player can choose a different exposed seed and consume less/more of
 the connected component as paint permits. The bottom two rows start exposed;
-all other cells become available only next to filled pixels. Lower masked
+all other cells become available only next to filled pixels. A tap on a wrong, locked, or filled cell snaps to the nearest exposed matching color (distance in grid coordinates, row-major tie-break); an exact matching tap is never redirected. If no matching cell is exposed, no move is sent. Lower masked
 runs reveal only a count of containers; the head is always visible. Colors
 and full picture metadata are returned for display, but undisclosed supply
 colors and witness are not returned to the client.

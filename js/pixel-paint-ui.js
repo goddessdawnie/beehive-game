@@ -1,6 +1,6 @@
-import {paintPicture,paintFrontier,paintInk} from './pixel-paint.js?v=20261231-pixel-paint1';
-import {createPicturePoolRefill} from './picture-grid.js?v=20261231-pixel-paint1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-pixel-paint1';
+import {paintPicture,paintFrontier,paintInk,nearestPaintTarget} from './pixel-paint.js?v=20261231-pixel-paint2';
+import {createPicturePoolRefill} from './picture-grid.js?v=20261231-pixel-paint2';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-pixel-paint2';
 import {playTaskLocation} from './play-task-location.js';
 
 export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> 'Florence',storage=localStorage}){
@@ -44,10 +44,11 @@ export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> '
    b.onclick=()=>{
     const p=chosen();
     if(busy||!p||receipt?.stuck||receipt?.solved)return;
-    if(p.color!==picture.colors[i]||!paintFrontier(receipt.filled,picture.size,i)){
-     message='Choose an outlined square matching the selected paint.';paint();return;
+    const target=nearestPaintTarget(receipt.filled,picture.size,picture.colors,p.color,i);
+    if(target<0){
+     message='No accessible square matches this paint yet. Try another bucket or move it to the tray.';paint();return;
     }
-    void move('pour',{bucket:p.id,target:i+1});
+    void move('pour',{bucket:p.id,target:target+1});
    };
    b.onkeydown=e=>{
     const w=picture.size,x=i%w,y=Math.floor(i/w);
@@ -90,7 +91,7 @@ export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> '
   for(let i=0;i<cells.length;i++){
    const b=cells[i],filled=receipt.filled[i],available=paintFrontier(receipt.filled,picture.size,i);
    b.dataset.state=filled?'filled':available?'open':'locked';b.dataset.match=String(!!p&&available&&picture.colors[i]===p.color);
-   b.disabled=busy||receipt.solved||!!receipt.stuck||filled||!available;
+   b.disabled=busy||receipt.solved||!!receipt.stuck||(!p&&(filled||!available));
    b.setAttribute('aria-label','Row '+(Math.floor(i/picture.size)+1)+', column '+(i%picture.size+1)+', color '+(picture.colors[i]+1)+', '+b.dataset.state);
   }
   if(!cells.some(b=>b.tabIndex===0&&!b.disabled)){cells.forEach(b=>b.tabIndex=-1);const first=cells.find(b=>!b.disabled);if(first)first.tabIndex=0;}
@@ -103,7 +104,7 @@ export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> '
    div.append(...Array.from({length:3},(_,i)=>paintBucket(column[i],i===0,'Supply')));
    supply.append(div);
   });
-  el('pp-selection').textContent=p?'Selected '+p.amount+' pixels · tap a highlighted outline.':'Select a paint bucket, then a matching outlined square.';
+  el('pp-selection').textContent=p?'Selected '+p.amount+' pixels · tap near a matching outline.':'Select a paint bucket, then a matching outlined square.';
   const canPark=!!p&&receipt.columns.some(c=>c[0]?.id===p.id)&&!busy&&!receipt.stuck&&!receipt.solved;
   el('pp-park').disabled=!canPark;
   el('pp-rescue').hidden=!receipt.stuck;

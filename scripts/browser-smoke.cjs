@@ -2002,12 +2002,26 @@ await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell').l
 assert.equal(await page.locator('#pp-board .pp-cell[data-state="open"]').count(),32);
 assert.equal(await page.locator('#pp-supply .pp-masked').first().textContent(),'▤ 3');
 assert.equal(await page.locator('#pp-tray .pp-empty').count(),5);
+// Real dark theme previously replaced all active paint buttons with gold.
+for(const theme of ['light','dark']){
+ await page.evaluate(value=>{document.documentElement.dataset.theme=value;},theme);
+ const actual=await page.locator('#pp-supply button.pp-bucket').first().evaluate(n=>getComputedStyle(n).backgroundColor);
+ assert.equal(actual,'rgb(119, 51, 153)',theme+' bucket exact color');
+ assert.notEqual(await page.locator('#pp-tray .pp-empty').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(181, 139, 69)',theme+' empty slot must not be gold');
+ const dot=await page.locator('#pp-board .pp-cell[data-state=locked]').first().evaluate(n=>({shadow:getComputedStyle(n).boxShadow,bg:getComputedStyle(n).backgroundColor,dot:getComputedStyle(n,'::after').backgroundColor}));
+ assert.deepEqual(dot,{shadow:'none',bg:'rgba(0, 0, 0, 0)',dot:'rgb(119, 51, 153)'},theme+' unboxed dot');
+}
+
 await page.locator('#pp-supply button.pp-bucket').first().click();
 assert.equal(await page.locator('#pp-board .pp-cell[data-match="true"]').count(),32);
-await page.locator('#pp-board .pp-cell').nth(255).click();
+await page.locator('#pp-board .pp-cell').nth(223).click(); // locked row above frontier; snap to 239
 await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell[data-state="filled"]').length===18);
 const ppState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('mock-pixel-paint-'+window.authUser.id)));
 assert.equal((await ppState()).filled.filter(Boolean).length,18);
+assert.equal((await ppState()).filled[239],true,'locked tap snaps to nearest exposed cell');
+assert.equal((await ppState()).filled[255],false);
+// The filled cell has a 120ms background transition; assert the final displayed color.
+await page.waitForFunction(()=>getComputedStyle(document.querySelector('#pp-board .pp-cell[data-state=filled]')).backgroundColor==='rgb(119, 51, 153)');
 await page.locator('#back-pixel-paint').click();await page.locator('#open-pixel-paint').click();
 await page.waitForFunction(()=>document.querySelectorAll('#pp-board .pp-cell[data-state="filled"]').length===18);
 for(let i=0;i<6;i++){
@@ -2023,6 +2037,8 @@ await page.locator('#pp-confirm-buy').waitFor();
 await page.locator('#pp-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#pp-overflow .pp-bucket')!==null);
 assert.equal((await ppState()).overflow.length,1);
+assert.equal(await page.locator('#pp-tray button.pp-bucket').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(119, 51, 153)');
+assert.equal(await page.locator('#pp-overflow button.pp-bucket').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(119, 51, 153)');
 assert.equal((await ppState()).balance,503);
 assert.match(await page.locator('#pp-seen').textContent(),/Gathering more/);
 assert.ok((await page.evaluate(()=>window.pictureRefillCalls)).some(x=>x.game==='pixel-paint'));
