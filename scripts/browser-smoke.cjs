@@ -105,7 +105,9 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  if(window.mockNgLoseReroll&&args.p_action==='reroll'){window.mockNgLoseReroll=false;return fail('Connection dropped after reroll');}
  if(window.mockNgLoseUnlock&&['task','buy'].includes(args.p_action)){window.mockNgLoseUnlock=false;return fail('Connection dropped after unlock');}
  if(window.mockNgLoseClaim&&args.p_action==='claim'){window.mockNgLoseClaim=false;return fail('Connection dropped after claim');}
- return {data:{...state,awarded,charged,task_redeemed,reroll_charged},error:null};
+ // Match the deployed RPC exactly; fixture-only keys stay in localStorage.
+ const data=Object.fromEntries(['instance_id','picture_id','category','solved','pending_id','task_offers','balance','coin_cost','menu_version','reroll_cost','seen_count','catalog_count'].map(k=>[k,state[k]]));
+ return {data:{...data,awarded,charged,task_redeemed,reroll_charged},error:null};
 }if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw_with_tasks'){
  const draws=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}'),id='draw-'+args.p_id;
  let row=draws[id];
@@ -186,9 +188,21 @@ const ctx=await browser.newContext({viewport,serviceWorkers:'block'});const page
 // Pre-existing one-slot Android calibration must migrate without touching actual inventory.
 await page.addInitScript(()=>localStorage.setItem('beehive:cushion-layout:v1:2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b',JSON.stringify({left:29,bottom:11,width:47,height:15})));
 let ambientCalls=0, chamberChatCalls=0;
+const cachedOldHits=[],currentPlayAssets=new Set();
+const priorRegistry=`export const installedGames=Object.freeze(['three','wordle','sudoku','wumpus','2048','kaedoku','gem-vault','cryptogram']);export function enabledGames(records){const disabled=new Set(records.filter(r=>r.enabled===false).map(r=>r.game_key));return new Set(installedGames.filter(k=>!disabled.has(k)));}export function renderGameRegistry(document,enabled){for(const k of installedGames){const b=document.getElementById('open-'+k);b.classList.toggle('game-registry-hidden',!enabled.has(k));b.disabled=!enabled.has(k);}}`;
+const priorExchange=`export function playTaskOffers(list){return list??[];}export function createPlayTaskExchangeUI({root,onTask}){const button=document.createElement('button');button.onclick=()=>onTask();root.append(button);return {clear(){button.hidden=true;},paint({offer}){button.hidden=!offer;button.textContent=offer?.title??'';}};}`;
 // Browser-only art fixtures exercise future approved registration without adding a shop item or purchase.
 await page.route('**/*',route=>{
  const url=route.request().url();
+ // Model the browser's 600-second cache: bare Play URLs can still serve
+ // the previous release even if index.html has updated. Correct versioned
+ // imports fetch the current resources and never touch these stale copies.
+ if(url===origin+'/js/game-registry.js'||url===origin+'/js/play-task-exchange.js'){
+  cachedOldHits.push(url);return route.fulfill({contentType:'application/javascript',body:url.endsWith('game-registry.js')?priorRegistry:priorExchange,headers:{'cache-control':'max-age=600'}});
+ }
+ const requested=new URL(url);
+ if(requested.origin===origin&&/^\/js\/(?:game-registry|gem-vault-ui|nonogram-ui|play-task-exchange)\.js$/.test(requested.pathname)&&requested.searchParams.has('v'))currentPlayAssets.add(requested.pathname);
+
  if(url.endsWith('/functions/v1/kae-ambient')){
   ambientCalls++;
   return route.fulfill({contentType:'application/json',body:JSON.stringify({line:'Fixture chamber blurb '+ambientCalls})});
@@ -214,6 +228,9 @@ await page.waitForFunction(()=>document.querySelector('#coins')?.textContent==='
 assert.equal(await page.locator('#coinledger').textContent(),'25 earned · 14 spent','Totals include ledger debits and care spending');
 assert.equal(await page.evaluate(()=>window.tableReads.reward_ledger||0),0,'No historical reward rows are downloaded');
 assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='reward_ledger_totals').length),1,'Initial full refresh fetches one aggregate');
+assert.deepEqual(cachedOldHits,[],'No request uses a stale unversioned Play module URL');
+assert.deepEqual([...currentPlayAssets].sort(),['/js/game-registry.js','/js/gem-vault-ui.js','/js/nonogram-ui.js','/js/play-task-exchange.js']);
+
 // Picture grids are infrastructure, not a new game or startup dependency.
 const pictureCatalog=await page.evaluate(async()=>{
  const m=await import(location.origin+'/js/picture-grid.js');
@@ -237,7 +254,13 @@ assert.equal(chamberChatCalls,0,'Chamber taps do not invoke Chat');
 assert.equal(await page.locator('#kae-ambient').isVisible(),true);
 
 // A choice records reaction without removing the suggestion or completion notes.
+await page.evaluate(()=>window.registryRows=['sudoku','wumpus','2048'].map(game_key=>({game_key,enabled:false})));
 await page.locator('#tab-play').click();
+await page.waitForFunction(()=>['sudoku','wumpus','2048'].every(k=>document.querySelector('#open-'+k)?.disabled));
+for(const game of ['sudoku','wumpus','2048'])assert.equal(await page.locator('#open-'+game).isVisible(),false);
+for(const game of ['three','wordle','kaedoku','gem-vault','cryptogram','nonogram'])assert.equal(await page.locator('#open-'+game).isVisible(),true);
+await page.evaluate(()=>{window.registryRows=[{game_key:'sudoku',enabled:false}];document.dispatchEvent(new Event('visibilitychange'));});
+await page.waitForFunction(()=>!document.querySelector('#open-wumpus').disabled&&!document.querySelector('#open-2048').disabled);
 await page.locator('#open-three').click();
 await page.locator('#three-list .three-card').first().waitFor();
 const title='Inspect an interesting fossil';

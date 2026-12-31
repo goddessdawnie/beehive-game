@@ -1,6 +1,6 @@
 import {loadPictureGrids,PICTURE_GRID_CATEGORIES} from './picture-grid.js';
 import {nonogramPuzzle,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram} from './nonogram.js';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261230-play-fix1';
 import {playTaskLocation} from './play-task-location.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
