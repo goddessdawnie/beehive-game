@@ -6,7 +6,12 @@ marks, and Pan scrolls the enlarged board. Undo is stroke-based, restart is free
 on an unfinished board, and progress is saved locally by owner and current
 instance. X marks are optional: the exact fill mask determines completion.
 Filled cells gradually show their final RGB colors; if a background cell is filled by mistake, it gets a stable color from the picture palette, not an error indicator. Unmarked and X-marked cells never expose their target colors. On solution, the exact full RGB image and title are revealed.
-No direct hints, timers, AI or external service calls.
+Each clue turns green and underlined when its exact run is correctly placed.
+When an entire row or column has the right fill mask, its unknown blanks are
+crossed out automatically (including initial zero-clue lines). Undo reverses
+the initiating gesture and its new automatic crosses together. Existing saves
+keep their fill masks and are normalized without awarding another win. No
+timers, AI or external service calls.
 
 The first picture is free. Subsequent pictures require one of a fixed menu of up
 to three eligible Tiny/Medium tasks (normal task reward) or 50 coins. Task menu
@@ -22,7 +27,7 @@ asset data and verified against it by tests. Adding new certified assets require
 updating the matching authoritative SQL catalog in an additive migration.
 The browser receives an asset ID/category only after entitlement. Static public
 assets are naturally inspectable; the UI reveals artwork only on cells the player
-chooses to fill, and gives no correctness indicator or title before solution. The authoritative RPC accepts only
+chooses to fill, and displays per-run confirmation without revealing unmarked target colors or the title before solution. The authoritative RPC accepts only
 authenticated-owner actions (`status`, `prepare`, `task`, `buy`, `reroll`, `claim`),
 not arbitrary pictures or amounts. One current progress row and one pending
 instance per owner, plus a per-picture seen/solved record, bound retained

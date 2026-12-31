@@ -1,13 +1,13 @@
 import {loadPictureGrids,PICTURE_GRID_CATEGORIES} from './picture-grid.js';
-import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram} from './nonogram.js?v=20261231-nonogram-color1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-nonogram-color1';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20261231-nonogram-clues1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20261231-nonogram-clues1';
 import {playTaskLocation} from './play-task-location.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storage=localStorage,loadGrids=loadPictureGrids}){
  const grid=el('nonogram-board'), doc=grid.ownerDocument;
- let owner=null,generation=0,receipt=null,puzzle=null,marks='',history=[],mode=1,large=false,
-  busy=false,opened=false,menu=false,confirmation=null,selectedSlot=null,nodes=[],stroke=null,
+ let owner=null,generation=0,receipt=null,puzzle=null,marks='',baseline='',history=[],mode=1,large=false,
+  busy=false,opened=false,menu=false,confirmation=null,selectedSlot=null,nodes=[],rowClueNodes=[],columnClueNodes=[],stroke=null,
   message='',warning='',rerollRequest=null,syncFailed=false;
  const cache=new Map();
  const key=()=> 'beehive.nonogram.v1.'+owner;
@@ -36,8 +36,8 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
  }
  function setOwner(who){
   if(owner===who)return;
-  generation++;owner=who;receipt=null;puzzle=null;marks='';history=[];mode=1;large=false;
-  busy=false;opened=false;menu=false;confirmation=null;selectedSlot=null;nodes=[];stroke=null;
+  generation++;owner=who;receipt=null;puzzle=null;marks='';baseline='';history=[];mode=1;large=false;
+  busy=false;opened=false;menu=false;confirmation=null;selectedSlot=null;nodes=[];rowClueNodes=[];columnClueNodes=[];stroke=null;
   message='';warning='';rerollRequest=null;syncFailed=false;grid.replaceChildren();exchange.clear();paint();
   if(who&&!el('play-nonogram').classList.contains('hidden'))void open();
  }
@@ -50,7 +50,7 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
   return nonogramPuzzle(chosen);
  }
  function createBoard(){
-  grid.replaceChildren();nodes=[];
+  grid.replaceChildren();nodes=[];rowClueNodes=[];columnClueNodes=[];
   if(!puzzle)return;
   const maxRows=Math.max(1,...puzzle.clues.rows.map(a=>a.length)),maxCols=Math.max(1,...puzzle.clues.columns.map(a=>a.length));
   grid.style.setProperty('--ng-width',puzzle.width);
@@ -58,17 +58,18 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
   grid.style.setProperty('--ng-top',maxCols);
   grid.style.gridTemplateColumns='repeat('+maxRows+',var(--ng-clue)) repeat('+puzzle.width+',var(--ng-cell))';
   grid.style.gridTemplateRows='repeat('+maxCols+',var(--ng-clue)) repeat('+puzzle.height+',var(--ng-cell))';
-  function clue(v,row,col,edge){
+  function clue(v,row,col,edge,axis,line,run){
    const n=doc.createElement('span');n.className='ng-clue'+(edge?' ng-clue-edge':'');n.textContent=v===undefined?'':String(v);
-   n.style.gridRow=String(row);n.style.gridColumn=String(col);n.setAttribute('aria-hidden','true');grid.append(n);
+   n.style.gridRow=String(row);n.style.gridColumn=String(col);n.setAttribute('aria-hidden','true');
+   n.dataset.axis=axis;n.dataset.line=String(line);n.dataset.run=String(run);grid.append(n);return n;
   }
   puzzle.clues.columns.forEach((values,x)=>{
    const a=values.length?values:[0];
-   a.forEach((v,i)=>clue(v,maxCols-a.length+i+1,maxRows+x+1,i===a.length-1));
+   columnClueNodes[x]=a.map((v,i)=>clue(v,maxCols-a.length+i+1,maxRows+x+1,i===a.length-1,'column',x,i));
   });
   puzzle.clues.rows.forEach((values,y)=>{
    const a=values.length?values:[0];
-   a.forEach((v,i)=>clue(v,maxCols+y+1,maxRows-a.length+i+1,i===a.length-1));
+   rowClueNodes[y]=a.map((v,i)=>clue(v,maxCols+y+1,maxRows-a.length+i+1,i===a.length-1,'row',y,i));
   });
   for(let y=0;y<puzzle.height;y++)for(let x=0;x<puzzle.width;x++){
    const i=y*puzzle.width+x,b=doc.createElement('button');b.type='button';b.className='ng-cell';b.dataset.cell=String(i);
@@ -93,6 +94,12 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
   if(!puzzle)return;
   const finished=nonogramSolved(puzzle,marks)||receipt?.solved;
   grid.dataset.reveal=String(!!finished);
+  const progress=nonogramClueProgress(puzzle,marks);
+  // Keep the numerals full size and underline confirmed runs; cell labels
+  // expose the same per-clue status to screen readers without relying on color.
+  for(const [groups,lines] of [[rowClueNodes,progress.rows],[columnClueNodes,progress.columns]])
+   groups.forEach((group,line)=>group.forEach((n,i)=>n.dataset.complete=String(lines[line].matches[i])));
+  const clueLabel=(values,line)=>(values.length?values:[0]).map((n,i)=>n+(line.matches[i]?' confirmed':'')).join(', ');
   for(const i of indices??nodes.keys()){
    const b=nodes[i],v=Number(marks[i]),x=i%puzzle.width,y=Math.floor(i/puzzle.width);
    b.dataset.mark=String(v);b.textContent=finished?'':v===2?'×':'';
@@ -100,12 +107,12 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
    const color=nonogramMarkColor(puzzle,i,v,finished);
    if(color)b.style.setProperty('--ng-color',color);
    else b.style.removeProperty('--ng-color');
-   b.setAttribute('aria-label','Row '+(y+1)+' ('+(puzzle.clues.rows[y].join(', ')||'0')+'), column '+(x+1)+' ('+(puzzle.clues.columns[x].join(', ')||'0')+'): '+(finished?(puzzle.colors[i]?'filled':'empty'):['unknown','filled','crossed out'][v]));
+   b.setAttribute('aria-label','Row '+(y+1)+' ('+clueLabel(puzzle.clues.rows[y],progress.rows[y])+'), column '+(x+1)+' ('+clueLabel(puzzle.clues.columns[x],progress.columns[x])+'): '+(finished?(puzzle.colors[i]?'filled':'empty'):['unknown','filled','crossed out'][v]));
   }
  }
  function paint(){
   const finished=!!(puzzle&&(receipt?.solved||nonogramSolved(puzzle,marks)));
-  const pending=!!receipt?.pending_id;
+  const pending=!!receipt?.pending_id,played=!!puzzle&&marks!==baseline;
   el('nonogram-playarea').hidden=!puzzle;
   el('nonogram-balance').textContent=receipt?receipt.balance+' 🪙 available':'';
   el('nonogram-new').disabled=!owner||busy||(!receipt&&opened)||finished&&!receipt?.solved;
@@ -116,21 +123,21 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
   el('nonogram-coins').disabled=busy||receipt?.balance<receipt?.coin_cost||!pending;
   el('nonogram-coins').textContent='Unlock · '+(receipt?.coin_cost??'—')+' 🪙';
   el('nonogram-offer-empty').hidden=!!playTaskOffers(receipt?.task_offers,3).length;
-  el('nonogram-replace-warning').textContent=!finished&&puzzle?'Your current puzzle stays here unless you confirm another picture.':'A new picture, not a hint.';
+  el('nonogram-replace-warning').textContent=!finished&&played?'Your current puzzle stays here unless you confirm another picture.':'A new picture, not a hint.';
   if(menu&&pending)exchange.paint({offers:playTaskOffers(receipt.task_offers,3),selectedSlot,
    captionText:'Do any one of these tasks',canUnlock:true,disabled:busy,confirmation,
    coinCost:receipt.coin_cost,coinAffordable:receipt.balance>=receipt.coin_cost,
    canReroll:true,rerollCost:receipt.reroll_cost,rerollAffordable:receipt.balance>=receipt.reroll_cost,
    taskBenefit:'the next picture',coinBenefit:'the next picture',
-   afterUnlock:!finished&&puzzle?'This replaces the current unfinished puzzle.':'Restarting the same picture is always free.'});
+   afterUnlock:!finished&&played?'This replaces the current unfinished puzzle.':'Restarting the same picture is always free.'});
   else exchange.clear();
   el('nonogram-title').textContent=finished?puzzle.title:'';
   el('nonogram-title').hidden=!finished;
-  el('nonogram-progress').textContent=puzzle?(finished?'Picture complete!':Array.from(marks).filter(m=>m!=='0').length+' / '+marks.length+' cells marked'):'';
+  el('nonogram-progress').textContent=puzzle?(finished?'Picture complete!':Array.from(marks).filter((m,i)=>m!=='0'&&m!==baseline[i]).length+' / '+marks.length+' cells marked'):'';
   el('nonogram-seen').textContent=receipt?.catalog_count?receipt.seen_count+' / '+receipt.catalog_count+' pictures visited':'';
   el('nonogram-reward').textContent=finished?(receipt?.solved?(message||'Picture revealed!'):'Picture revealed · reward sync pending'):'';
   el('nonogram-undo').disabled=!history.length||busy||finished;
-  el('nonogram-restart').disabled=!puzzle||busy||finished||!/[12]/.test(marks);
+  el('nonogram-restart').disabled=!puzzle||busy||finished||!played;
   el('nonogram-sync').hidden=!(finished&&!receipt?.solved)&&!!receipt&&!syncFailed;
   el('nonogram-sync').disabled=busy||!owner;
   el('nonogram-sync').textContent=finished?'Retry completion':'Retry connection';
@@ -161,14 +168,14 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
    if(data.instance_id&&(!puzzle||changed)){
     const candidate=await getPuzzle(data);
     if(token!==generation||activeOwner!==owner)return false;
-    const raw=loadSave(),restored=restoreNonogram(raw,data.instance_id,candidate.width*candidate.height);
-    puzzle=candidate;marks=restored.marks;history=restored.history;
+    const raw=loadSave(),restored=restoreAssistedNonogram(raw,data.instance_id,candidate);
+    puzzle=candidate;marks=restored.marks;baseline=restored.baseline;history=restored.history;
     if(raw?.instance===data.instance_id){
      if([0,1,2,3].includes(raw.mode))mode=raw.mode;large=!!raw.large;
      if(raw.rerollRequest?.pending===data.pending_id&&raw.rerollRequest?.version===data.menu_version&&UUID.test(raw.rerollRequest?.id))rerollRequest=raw.rerollRequest;
     }
     createBoard();
-   }else if(!data.instance_id){puzzle=null;marks='';history=[];nodes=[];grid.replaceChildren();}
+   }else if(!data.instance_id){puzzle=null;marks='';baseline='';history=[];nodes=[];rowClueNodes=[];columnClueNodes=[];grid.replaceChildren();}
    if(receipt?.menu_version!==data.menu_version||receipt?.pending_id!==data.pending_id){confirmation=null;selectedSlot=null;}
    receipt=data;
    if(rerollRequest&&(rerollRequest.pending!==data.pending_id||rerollRequest.version!==data.menu_version))rerollRequest=null;
@@ -190,6 +197,9 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
  function finish(){
   if(!stroke)return;
   const before=stroke.before;stroke=null;
+  // Finish the entire gesture before applying deduced crosses. One undo
+  // restores both the initiating move and every newly added automatic X.
+  marks=autoCrossNonogram(puzzle,marks);
   if(before!==marks){history.push(before);history=history.slice(-100);save();}
   paint();void claim();
  }
@@ -227,8 +237,8 @@ export function createNonogramUI({el,request,taskLocation=()=> 'Florence',storag
  el('nonogram-size').onclick=()=>{large=!large;if(!large&&mode===3)mode=1;save();paint();};
  el('nonogram-undo').onclick=()=>{if(!history.length||busy||receipt?.solved)return;marks=history.pop();save();paint();};
  el('nonogram-restart').onclick=()=>{
-  if(!puzzle||busy||receipt?.solved||nonogramSolved(puzzle,marks))return;
-  history.push(marks);history=history.slice(-100);marks='0'.repeat(marks.length);save();paint();
+  if(!puzzle||busy||receipt?.solved||nonogramSolved(puzzle,marks)||marks===baseline)return;
+  history.push(marks);history=history.slice(-100);marks=baseline;save();paint();
  };
  el('nonogram-new').onclick=async()=>{
   if(busy||!owner)return;

@@ -32,6 +32,48 @@ export function proofFor(marks){
 export function nonogramSolved(puzzle,marks){
  return !!puzzle&&validMarks(marks,puzzle.width*puzzle.height)&&proofFor(marks)===puzzle.proof;
 }
+// Each number describes a particular run, not any run of that length.
+// Matching both endpoints rejects misplaced and overlong fills, and keeps
+// equal-length clues independently addressed.
+function filledRuns(line){
+ const runs=[];
+ for(let i=0;i<line.length;){
+  if(line[i]!=='1'){i++;continue;}
+  const start=i++;while(line[i]==='1')i++;
+  runs.push([start,i]);
+ }
+ return runs;
+}
+export function nonogramLineProgress(target,marks){
+ const targets=filledRuns(target),actual=filledRuns(marks);
+ const exact=new Set(actual.map(([start,end])=>start+':'+end));
+ return {
+  matches:targets.length?targets.map(([start,end])=>exact.has(start+':'+end)):[actual.length===0],
+  complete:target===proofFor(marks)
+ };
+}
+export function nonogramClueProgress(puzzle,marks){
+ const {width,height,proof}=puzzle;
+ if(!validMarks(marks,width*height))throw new TypeError('Invalid nonogram marks');
+ const rows=Array.from({length:height},(_,y)=>nonogramLineProgress(proof.slice(y*width,(y+1)*width),marks.slice(y*width,(y+1)*width)));
+ const columns=Array.from({length:width},(_,x)=>{
+  let target='',current='';
+  for(let y=0;y<height;y++){target+=proof[y*width+x];current+=marks[y*width+x];}
+  return nonogramLineProgress(target,current);
+ });
+ return {rows,columns};
+}
+// Only an entirely correct fill mask permits auto-X. A single wrong filled
+// square prevents completion of that line, even when all target runs happen
+// to match. Existing manual Xs and any filled marks remain untouched.
+export function autoCrossNonogram(puzzle,marks){
+ const progress=nonogramClueProgress(puzzle,marks),next=Array.from(marks);
+ for(let y=0;y<puzzle.height;y++)for(let x=0;x<puzzle.width;x++){
+  const i=y*puzzle.width+x;
+  if(next[i]==='0'&&(progress.rows[y].complete||progress.columns[x].complete))next[i]='2';
+ }
+ return next.join('');
+}
 export function setMark(marks,index,value){
  if(!Number.isInteger(index)||index<0||index>=marks.length||![0,1,2].includes(value))return marks;
  return marks.slice(0,index)+value+marks.slice(index+1);
@@ -59,4 +101,20 @@ export function restoreNonogram(raw,instance,size){
  const history=raw?.instance===instance&&Array.isArray(raw.history)
   ?raw.history.filter(h=>validMarks(h,size)).slice(-100):[];
  return {marks,history};
+}
+
+// Old owner-local saves remain compatible. Add only provably blank crosses,
+// and collapse equal adjacent history snapshots created by that migration.
+// The first automatic crosses are a baseline, not player moves.
+export function restoreAssistedNonogram(raw,instance,puzzle){
+ const size=puzzle.width*puzzle.height;
+ const restored=restoreNonogram(raw,instance,size);
+ const baseline=autoCrossNonogram(puzzle,'0'.repeat(size));
+ const marks=autoCrossNonogram(puzzle,restored.marks),history=[];
+ for(const h of restored.history){
+  const normalized=autoCrossNonogram(puzzle,h);
+  if(history.at(-1)!==normalized)history.push(normalized);
+ }
+ while(history.length&&history.at(-1)===marks)history.pop();
+ return {baseline,marks,history};
 }

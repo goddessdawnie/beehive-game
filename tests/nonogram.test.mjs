@@ -5,7 +5,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
 import {analyzeBinaryNonogram} from '../js/picture-grid.js';
-import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram} from '../js/nonogram.js';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,restoreNonogram,nonogramLineProgress,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from '../js/nonogram.js';
 
 const catalog=(await Promise.all((await readdir('assets/picture-grids')).filter(f=>f.endsWith('.json')).map(async f=>JSON.parse(await readFile('assets/picture-grids/'+f,'utf8'))))).flat().filter(g=>g.binaryNonogram==='solved');
 const map=new Map(catalog.map(g=>[g.id,g]));
@@ -34,6 +34,54 @@ test('filled cells gradually show true colors; wrong fills look ordinary and oth
    assert.equal(nonogramMarkColor(puzzle,i,0,true),actual,'solution renders exact colors');
   }
   assert.equal(nonogramSolved(puzzle,puzzle.proof),true);
+ }
+});
+test('clue confirmation uses distinct exact-position runs; shifted, extra and overlong fills cannot complete a line',()=>{
+ const target='01101100';
+ assert.deepEqual(nonogramLineProgress(target,'01100000'),{matches:[true,false],complete:false});
+ assert.deepEqual(nonogramLineProgress(target,'00001100'),{matches:[false,true],complete:false});
+ assert.deepEqual(nonogramLineProgress(target,'11001100'),{matches:[false,true],complete:false});
+ assert.deepEqual(nonogramLineProgress(target,'01111100'),{matches:[false,false],complete:false});
+ assert.deepEqual(nonogramLineProgress(target,'01101101'),{matches:[true,true],complete:false});
+ assert.deepEqual(nonogramLineProgress(target,'21121122'),{matches:[true,true],complete:true});
+ assert.deepEqual(nonogramLineProgress('000','020'),{matches:[true],complete:true});
+ assert.deepEqual(nonogramLineProgress('000','010'),{matches:[false],complete:false});
+});
+test('fully correct rows and columns cross only unknown blanks; new/old saves retain their fill proof and meaningful undo history',()=>{
+ const puzzle={width:4,height:3,proof:'0110'+'0000'+'1001'};
+ const initial='0000'+'0000'+'0000';
+ const baseline='0000'+'2222'+'0000';
+ const partial='0110'+'0000'+'0000';
+ const crossed='2112'+'2222'+'0220';
+ assert.equal(autoCrossNonogram(puzzle,initial),baseline,'zero clues become baseline crosses');
+ assert.equal(autoCrossNonogram(puzzle,partial),crossed,'one completed row and two completed columns apply together');
+ assert.equal(proofFor(crossed),partial,'Automatic crosses never alter proof');
+ const wrong='0111'+'0000'+'0000';
+ assert.equal(autoCrossNonogram(puzzle,wrong),'0111'+'2222'+'0220','wrong fill preserved; its incomplete line is not crossed');
+ assert.deepEqual(nonogramClueProgress(puzzle,crossed).rows.map(r=>r.complete),[true,true,false]);
+ assert.deepEqual(nonogramClueProgress(puzzle,crossed).columns.map(r=>r.complete),[false,true,true,false]);
+ assert.deepEqual(restoreAssistedNonogram(null,'fresh',puzzle),{baseline,marks:baseline,history:[]});
+ // Legacy snapshots differing only by a zero-line X collapse; meaningful
+ // prior moves remain intact, and old proof cannot accidentally become solved.
+ const old={instance:'same',marks:partial,history:[initial,baseline,'0100'+'0000'+'0000']};
+ const restored=restoreAssistedNonogram(old,'same',puzzle);
+ assert.deepEqual(restored,{baseline,marks:crossed,history:[baseline,autoCrossNonogram(puzzle,old.history.at(-1))]});
+ assert.equal(nonogramSolved(puzzle,restored.marks),false);
+ assert.deepEqual(restoreAssistedNonogram({...restored,instance:'same'},'same',puzzle),restored,'normalized local save is stable');
+ const move=autoCrossNonogram(puzzle,baseline.slice(0,1)+'11'+baseline.slice(3));
+ assert.equal(move,crossed);
+ assert.deepEqual(restoreAssistedNonogram({instance:'same',marks:move,history:[baseline]},'same',puzzle).history,[baseline],'one initiating move and all added crosses share one undo baseline');
+});
+test('all certified pictures get only true blank baseline crosses and every final clue confirms',()=>{
+ for(const grid of catalog){
+  const puzzle=nonogramPuzzle(grid),initial=restoreAssistedNonogram(null,'new',puzzle);
+  assert.equal(nonogramSolved(puzzle,initial.marks),false);
+  assert.equal(proofFor(initial.marks),'0'.repeat(puzzle.proof.length));
+  assert.ok(Array.from(initial.marks).every((v,i)=>v!=='2'||puzzle.proof[i]==='0'));
+  assert.deepEqual(initial.history,[]);
+  const final=autoCrossNonogram(puzzle,puzzle.proof),state=nonogramClueProgress(puzzle,final);
+  assert.equal(final,puzzle.proof.replaceAll('0','2'));
+  assert.ok([...state.rows,...state.columns].every(line=>line.complete&&line.matches.every(Boolean)));
  }
 });
 test('fill/X/clear toggle and drag paint, validate local restore and cap history',()=>{
