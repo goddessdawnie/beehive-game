@@ -402,48 +402,31 @@ try{
  console.log('PASS ordered and time-stamped Kae history, including timestamp ties and owner separation');
 
 
- // The existing ledger is the entire shared Play reward budget: no per-game
- // tracking writes. Existing historical entries count if they occurred today.
- assert.equal((await a.query("select count(*)::int n from public.daily_reward_games where game_key in ('wordle','sudoku','2048','wumpus')")).rows[0].n,4);
- assert.equal((await a.query("select has_table_privilege('authenticated','public.daily_reward_games','INSERT') allowed")).rows[0].allowed,false);
+ // Wordle explicit-save receipt is atomic, owner/date-scoped and replay-safe.
+ assert.equal((await observer.query("select to_regprocedure('public.claim_daily_game(text)') is null retired,to_regprocedure('public.play_claims_today()') is null no_budget")).rows[0].retired,true);
+ assert.equal((await observer.query("select to_regprocedure('public.play_claims_today()') is null retired")).rows[0].retired,true);
+ const wordleOwner=randomUUID(),legacyOwner=randomUUID();
+ await observer.query('insert into auth.users values ($1),($2)',[wordleOwner,legacyOwner]);
+ await observer.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values ($1,2,'game_daily:wordle:2020-01-01')",[legacyOwner]);
+ await observer.query("insert into public.wordle_latest_answer(owner_id,puzzle_date,answer) values ($1,'2020-01-01','STARE')",[legacyOwner]);
  await a.query('begin');
- await a.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);
+ await a.query("select set_config('request.jwt.claim.sub',$1,true)",[legacyOwner]);
  await a.query('set local role authenticated');
- assert.equal((await a.query('select public.play_claims_today() n')).rows[0].n,0);
- // Simulates a claim from the old per-game system without changing any old rows.
- await a.query('set local role postgres');
- await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values ($1,2,'game_daily:wordle:legacy')",[owner]);
- await a.query('set local role authenticated');
- assert.equal((await a.query('select public.play_claims_today() n')).rows[0].n,1);
- for(const game of ['wordle','wordle','wordle','wumpus']){
-  assert.equal((await a.query('select public.claim_daily_game($1) claimed',[game])).rows[0].claimed,true);
- }
- assert.equal((await a.query('select public.play_claims_today() n')).rows[0].n,5);
- assert.equal((await a.query("select public.claim_daily_game('sudoku') claimed")).rows[0].claimed,false,'Sixth cross-game claim is blocked');
- assert.equal((await a.query("select public.claim_daily_game('wordle') claimed")).rows[0].claimed,false,'Same-game sixth claim is blocked');
- assert.equal((await a.query("select count(*)::int n from public.daily_game_claims")).rows[0].n,0,'Old per-game table is not written');
- assert.equal((await a.query("select count(*)::int n,sum(coins_delta)::int coins from public.reward_ledger where reason like 'game_daily:%'")).rows[0].n,5);
- assert.equal((await a.query("select sum(coins_delta)::int coins from public.reward_ledger where reason like 'game_daily:%'")).rows[0].coins,10);
- await a.query('savepoint invalid_game');
- await assert.rejects(a.query("select public.claim_daily_game('not_registered')"),/Unknown game/);
- await a.query('rollback to savepoint invalid_game');
- await a.query('rollback');
- console.log('PASS five pooled claims, repeat same game, existing ledger, no old writes, capped at ten coins');
-
- // A transaction-held advisory lock must serialize two simultaneous game claims
- // even when they come from different game buttons.
+ assert.deepEqual((await a.query("select public.save_wordle_completion('2020-01-01','STARE') v")).rows[0].v,{saved:true,coins:0,credited:true});
+ await a.query('commit');
+ assert.equal((await observer.query("select count(*)::int n from public.reward_ledger where owner_id=$1",[legacyOwner])).rows[0].n,1);
  await a.query('begin');
- await a.query("select set_config('request.jwt.claim.sub',$1,true)",[other]);
+ await a.query("select set_config('request.jwt.claim.sub',$1,true)",[wordleOwner]);
  await a.query('set local role authenticated');
- assert.equal((await a.query("select public.claim_daily_game('wordle') claimed")).rows[0].claimed,true);
+ assert.deepEqual((await a.query("select public.save_wordle_completion('2020-01-01','QUIET') v")).rows[0].v,{saved:true,coins:2,credited:true});
  await b.query('begin');
- await b.query("select set_config('request.jwt.claim.sub',$1,true)",[other]);
+ await b.query("select set_config('request.jwt.claim.sub',$1,true)",[wordleOwner]);
  await b.query('set local role authenticated');
- const concurrent=b.query("select public.claim_daily_game('wordle') claimed");concurrent.catch(()=>{});
+ const concurrent=b.query("select public.save_wordle_completion('2020-01-01','ALERT') v");concurrent.catch(()=>{});
  await blocked(observer,b,a);await a.query('commit');
- assert.equal((await concurrent).rows[0].claimed,true);await b.query('commit');
- assert.equal((await observer.query("select count(*)::int n from public.reward_ledger where owner_id=$1 and reason like 'game_daily:%'",[other])).rows[0].n,2);
- console.log('PASS simultaneous same-game claims serialize without exceeding shared budget');
+ assert.deepEqual((await concurrent).rows[0].v,{saved:true,coins:0,credited:true});await b.query('commit');
+ assert.deepEqual((await observer.query("select reason,coins_delta from public.reward_ledger where owner_id=$1",[wordleOwner])).rows,[{reason:'wordle_completion:2020-01-01',coins_delta:2}]);
+ console.log('PASS concurrent Wordle saves award two coins exactly once; historical manual claim preserved');
 
  // Eastern calendar days have 23/25 hours at DST changes, not UTC 24-hour windows.
  const rewardDst=(await observer.query("select extract(epoch from (('2027-03-15'::date::timestamp at time zone 'America/New_York') - ('2027-03-14'::date::timestamp at time zone 'America/New_York')))/3600 spring, extract(epoch from (('2027-11-08'::date::timestamp at time zone 'America/New_York') - ('2027-11-07'::date::timestamp at time zone 'America/New_York')))/3600 fall")).rows[0];

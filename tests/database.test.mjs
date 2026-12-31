@@ -280,29 +280,44 @@ test('Bee scheduled bells: once, weekly, monthly, replay, owner isolation and ca
  await assert.rejects(command('schedule.create',{title:'Bad',kind:'weekly',local_time:'08:00:00',weekdays:[8]}));
 });
 
-test('Wordle keeps one date and answer per owner; an older upload cannot overwrite',async()=>{
+test('Wordle completion auto-awards once per owner and date, preserves manual claims and never rewards administrative imports',async()=>{
+ const user=randomUUID(),second=randomUUID(),legacy='2020-01-01';
+ await q('insert into auth.users values ($1),($2)',[user,second]);
+ await q("insert into public.reward_ledger(owner_id,coins_delta,reason) values ($1,2,'game_daily:wordle:2020-01-01:claim-1')",[user]);
+ // Administrative verification is not a completed puzzle and earns no coins.
+ await q("insert into public.wordle_latest_answer(owner_id,puzzle_date,answer) values ($1,'2020-01-01','STARE')",[user]);
+ const save=async(date,answer)=>(await q('select public.save_wordle_completion($1,$2) saved',[date,answer]))[0].saved;
+ const result=(saved,coins,credited)=>({saved,coins,credited});
+ const ledger=async who=>q("select reason,coins_delta from public.reward_ledger where owner_id=$1 order by reason",[who]);
+ assert.deepEqual(await q("select to_regprocedure('public.claim_daily_game(text)') is null retired, to_regprocedure('public.play_claims_today()') is null no_budget"),[{retired:true,no_budget:true}]);
+ assert.equal((await ledger(user)).length,1);
  try {
   await db.exec('set role authenticated');
-  await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
-  const save=async(date,answer)=>(await q('select public.save_wordle_latest_answer($1,$2) saved',[date,answer]))[0].saved;
-  assert.equal(await save('2020-01-01','STARE'),true);
-  assert.equal(await save('2020-01-02','QUIET'),true);
-  assert.equal(await save('2020-01-01','STARE'),false);
-  assert.equal(await save('2020-01-02','ALERT'),true);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[user]);
+  assert.deepEqual(await save(legacy,'STARE'),result(true,0,true));
+  assert.deepEqual(await save('2020-01-02','QUIET'),result(true,2,true));
+  assert.deepEqual(await save(legacy,'STARE'),result(false,0,false));
+  assert.deepEqual(await save('2020-01-02','ALERT'),result(true,0,true));
   assert.deepEqual(await q('select puzzle_date::text,answer from public.wordle_latest_answer'),[{puzzle_date:'2020-01-02',answer:'ALERT'}]);
+  assert.equal((await q("select public.save_wordle_latest_answer('2020-01-02','ALERT') saved"))[0].saved,true,'cached older exact-save wrapper');
   await assert.rejects(save('2999-01-01','STARE'),/Invalid Wordle/);
   await assert.rejects(save('2020-01-02','bogus'),/Invalid Wordle/);
-  await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
+  await q("delete from public.reward_ledger where reason like 'wordle_completion:%' or reason like 'game_daily:%'");
+  assert.deepEqual(await ledger(user),[{reason:'game_daily:wordle:2020-01-01:claim-1',coins_delta:2},{reason:'wordle_completion:2020-01-02',coins_delta:2}]);
+  await assert.rejects(q("insert into public.reward_ledger(owner_id,coins_delta,reason) values ($1,2,'wordle_completion:2020-01-03')",[user]),/row-level security/);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[second]);
   assert.deepEqual(await q('select answer from public.wordle_latest_answer'),[]);
-  assert.equal(await save('2020-01-02','TRIBE'),true);
+  assert.deepEqual(await save('2020-01-02','TRIBE'),result(true,2,true));
   assert.deepEqual(await q('select answer from public.wordle_latest_answer'),[{answer:'TRIBE'}]);
+  assert.deepEqual(await ledger(user),[],'other owner cannot read prior rewards');
   await db.exec('reset role; set role anon');
   await assert.rejects(q('select answer from public.wordle_latest_answer'),/permission denied/);
   await assert.rejects(save('2020-01-02','TRIBE'),/permission denied/);
  } finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
+ assert.deepEqual(await ledger(user),[{reason:'game_daily:wordle:2020-01-01:claim-1',coins_delta:2},{reason:'wordle_completion:2020-01-02',coins_delta:2}]);
+ assert.deepEqual(await ledger(second),[{reason:'wordle_completion:2020-01-02',coins_delta:2}]);
 });
-
-test('Kaedoku rewards validate server catalog, require auth, replay safely and never use the Play allowance',async()=>{
+test('Kaedoku rewards validate server catalog, require auth, replay safely and never generate unrelated Wordle or manual rewards',async()=>{
  const id='9:3',correct=[6,12,19,35,36,47,58,70,77],fiendish='9:56',fiendishSolution=[6,12,19,35,38,45,58,70,77];
  const count=async()=>Number((await q("select count(*) from public.reward_ledger where owner_id=$1 and reason like 'kaedoku_achievement:%'",[owner]))[0].count);
  const before=await count();
@@ -313,13 +328,13 @@ test('Kaedoku rewards validate server catalog, require auth, replay safely and n
  await db.exec('set role authenticated');
  await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
  try{
-  const budget=(await q('select public.play_claims_today() v'))[0].v;
+  const budget=(await q("select count(*)::int v from public.reward_ledger where reason like 'game_daily:%' or reason like 'wordle_completion:%'"))[0].v;
   await assert.rejects(claim(id,[0]),/Not a valid achievement solution/);
   await assert.rejects(claim('9:999999',correct),/Not a valid achievement solution/);
   assert.deepEqual(await claim(id,correct),{coins:2,awarded:true});
   assert.deepEqual(await claim(id,correct),{coins:2,awarded:false});
   assert.deepEqual(await claim(fiendish,fiendishSolution),{coins:5,awarded:true});
-  assert.equal((await q('select public.play_claims_today() v'))[0].v,budget);
+  assert.equal((await q("select count(*)::int v from public.reward_ledger where reason like 'game_daily:%' or reason like 'wordle_completion:%'"))[0].v,budget);
   await assert.rejects(q('select * from bee.kaedoku_reward_receipts'),/permission denied/);
   await q("select set_config('request.jwt.claim.sub',$1,false)",[other]);
   assert.deepEqual(await claim(id,correct),{coins:2,awarded:true},'each owner has their own receipt');
@@ -357,7 +372,7 @@ test('Gem Vault uses private exact proof, one win and one optional paid slot per
   await assert.rejects(call('buy',id2),/Not enough coins/);
   const win=await call('claim',id,proof[id]);assert.equal(win.awarded,true);assert.equal(win.balance,1);assert.deepEqual(win.won,[id]);
   const repeat=await call('claim',id,proof[id]);assert.equal(repeat.awarded,false);assert.equal(repeat.balance,1);
-  assert.equal((await q('select public.play_claims_today() v'))[0].v,0);
+  assert.equal((await q("select count(*)::int v from public.reward_ledger where reason like 'game_daily:%' or reason like 'wordle_completion:%'"))[0].v,0);
   await q("select set_config('request.jwt.claim.sub',$1,false)",[second]);
   assert.deepEqual((await call('status')).boosted,[]);assert.deepEqual((await call('status')).won,[]);
   await assert.rejects(call('buy',id),/Not enough coins/);
@@ -399,7 +414,7 @@ test('procedural Gem Vault server reconstructs the shuffle, gates pending/foreig
   assert.equal((await call('claim',issued2.id,result2.proof)).balance,12);
   assert.deepEqual((await call('status',issued.id)).won,[issued.id]);assert.deepEqual((await call('status',issued2.id)).won,[issued2.id]);
   assert.deepEqual((await call('status')).won,[],'Unbounded generated history is not returned on every status');
-  assert.equal((await q('select public.play_claims_today() v'))[0].v,0);
+  assert.equal((await q("select count(*)::int v from public.reward_ledger where reason like 'game_daily:%' or reason like 'wordle_completion:%'"))[0].v,0);
   await q("select set_config('request.jwt.claim.sub',$1,false)",[owner2]);
   await assert.rejects(issue(draw),/Unknown vault draw/);
   await assert.rejects(call('buy',issued.id),/Unknown vault/);await assert.rejects(call('claim',issued.id,result.proof),/Unknown vault/);

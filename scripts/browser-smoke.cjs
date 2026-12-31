@@ -4,7 +4,7 @@ const http=require('http'),fs=require('fs'),path=require('path'),assert=require(
 const root=process.cwd();const server=http.createServer((req,res)=>{const p=path.join(root,req.url==='/'?'index.html':req.url.split('?')[0]);try{res.setHeader('Content-Type',p.endsWith('.css')?'text/css':p.endsWith('.js')?'application/javascript':p.endsWith('.html')?'text/html':p.endsWith('.svg')?'image/svg+xml':p.endsWith('.png')?'image/png':p.endsWith('.webp')?'image/webp':p.endsWith('.jpg')?'image/jpeg':'application/octet-stream');res.end(fs.readFileSync(p));}catch{res.statusCode=404;res.end();}}).listen(0,'127.0.0.1');
 await new Promise(r=>server.once('listening',r));const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.BEE_BROWSER_EXECUTABLE?{executablePath:process.env.BEE_BROWSER_EXECUTABLE}:{})});
-const mock=`window.registryRows=[{game_key:'sudoku',enabled:false}];window.inventoryRows=[];window.registryError=false;window.timerRows=[];window.playClaimCount=0;window.playClaimCalls=0;window.cancelDuringSend=false;window.rewardPurchaseCalls=0;window.rpcCalls=[];window.exchangeMutations=[];window.pictureRefillCalls=[];window.ledgerRows=[{coins_delta:20},{coins_delta:5},{coins_delta:-4}];window.mockCarePoints=2;window.rewardTotalsError=false;window.taskSelectCalls=0;window.tableReads={};window.sleepRequests=[];window.sleepScenario='data';window.sleepRows=[{start_time:'2026-11-20T04:30:00Z',end_time:'2026-11-20T09:30:00Z',minutes_asleep:280,minutes_deep:70},{start_time:'2026-11-19T14:00:00Z',end_time:'2026-11-19T16:00:00Z',minutes_asleep:110,minutes_deep:30},{start_time:'2026-11-20T17:00:00Z',end_time:'2026-11-20T18:00:00Z',minutes_asleep:50,minutes_deep:10}];
+const mock=`window.registryRows=[{game_key:'sudoku',enabled:false}];window.inventoryRows=[];window.registryError=false;window.timerRows=[];window.cancelDuringSend=false;window.rewardPurchaseCalls=0;window.rpcCalls=[];window.exchangeMutations=[];window.pictureRefillCalls=[];window.ledgerRows=[{coins_delta:20},{coins_delta:5},{coins_delta:-4}];window.mockCarePoints=2;window.rewardTotalsError=false;window.taskSelectCalls=0;window.tableReads={};window.sleepRequests=[];window.sleepScenario='data';window.sleepRows=[{start_time:'2026-11-20T04:30:00Z',end_time:'2026-11-20T09:30:00Z',minutes_asleep:280,minutes_deep:70},{start_time:'2026-11-19T14:00:00Z',end_time:'2026-11-19T16:00:00Z',minutes_asleep:110,minutes_deep:30},{start_time:'2026-11-20T17:00:00Z',end_time:'2026-11-20T18:00:00Z',minutes_asleep:50,minutes_deep:10}];
 const initialVault=JSON.parse(localStorage.getItem('mock-gem-vault')||'{"won":[],"boosted":[]}');
 window.ledgerRows.push(...initialVault.won.map(id=>({coins_delta:initialVault.rewards?.[id]??1})),...initialVault.boosted.map(()=>({coins_delta:-5})),...(initialVault.secondBoosted??[]).map(()=>({coins_delta:-5})));
 const testEarned=Number(localStorage.getItem('mock-vault-test-earned')||0);if(testEarned)window.ledgerRows.push({coins_delta:testEarned});
@@ -157,7 +157,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  const data=Object.fromEntries(['instance_id','picture_id','category','solved','pending_id','task_offers','balance','coin_cost','menu_version','reroll_cost','seen_count','catalog_count'].map(k=>[k,state[k]]));
  if(state.importedGrid?.id===state.picture_id)data.picture_grid=state.importedGrid;
  return {data:{...data,awarded,charged,task_redeemed,reroll_charged},error:null};
-}if(name==='save_wordle_latest_answer'){window.wordleSaved.push(args);return {data:true,error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='play_claims_today')return {data:window.playClaimCount,error:null};if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw_with_tasks'){
+}if(name==='save_wordle_completion'){const credited=window.wordleSaved.some(row=>row.p_date===args.p_date);window.wordleSaved.push(args);if(!credited)window.ledgerRows.push({coins_delta:2,reason:'wordle_completion:'+args.p_date});return {data:{saved:true,coins:credited?0:2,credited:true},error:null};}if(name==='reward_ledger_totals'){if(window.rewardTotalsError)return {data:null,error:{message:'mock reward totals failed'}};return {data:{earned:window.ledgerRows.reduce((n,r)=>n+Math.max(0,r.coins_delta),0),spent:window.ledgerRows.reduce((n,r)=>n+Math.max(0,-r.coins_delta),0)},error:null};}if(name==='bee_sleep_recent'){window.sleepRequests.push(args.p_days);return window.sleepScenario==='error'?{data:null,error:{message:'mock sleep offline'}}:{data:window.sleepScenario==='empty'?[]:window.sleepRows,error:null};}if(name==='claim_kaedoku_achievement'){const awarded=!window.kaedokuClaims.includes(args.p_puzzle_id);window.kaedokuClaims.push(args.p_puzzle_id);return {data:{coins:2,awarded},error:null};}if(name==='gem_vault_draw_with_tasks'){
  const draws=JSON.parse(localStorage.getItem('mock-vault-draws')||'{}'),id='draw-'+args.p_id;
  let row=draws[id];
  if(!row){row={id,grade:args.p_grade,seed: window.vaultMockSeed??((987654321+Object.keys(draws).length*54321)>>>0),board:null,attempt:null,veil:window.vaultMockVeil??0};draws[id]=row;}
@@ -218,7 +218,7 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  }
  localStorage.setItem('mock-gem-vault',JSON.stringify(saved));
  return {data:{won:saved.won.filter(x=>x.startsWith('vault-')||x===id),boosted:saved.boosted.filter(x=>x.startsWith('vault-')||x===id),second_boosted:saved.secondBoosted.filter(x=>x.startsWith('vault-')||x===id),rewards:Object.fromEntries(saved.won.filter(x=>x.startsWith('vault-')||x===id).map(x=>[x,saved.rewards[x]??1])),balance:balance(),coin_cost:coinCost,reroll_cost:10,menu_version:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.menu_version??0,charged,awarded,task_redeemed,task_offers:JSON.parse(localStorage.getItem('mock-vault-draws')||'{}')[id]?.task_offers??[]},error:null};
-}if(name==='claim_daily_game'){window.playClaimCalls++;if(window.playClaimCount>=5)return {data:false,error:null};window.playClaimCount++;return {data:true,error:null};}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
+}if(name==='purchase_kae_reward')window.rewardPurchaseCalls++;if(name==='complete_task_with_notes'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status='completed';task.completed_at??=new Date().toISOString();task.updated_at=new Date().toISOString();task.completion_notes=args.p_notes;return {data:true,error:null};}if(name==='set_task_status'){const task=window.taskRows.find(t=>t.id===args.p_task_id);task.status=args.p_status;task.completed_at=args.p_status==='completed'?new Date().toISOString():null;return {data:true,error:null};}if(name==='beehive_cancel_timer'&&window.cancelDuringSend){window.timerRows.find(t=>t.id===args.p_id).status='sending';window.timerRows.find(t=>t.id===args.p_id).attempts=1;return {data:false,error:null};}return {data:null,error:null};},from(table){
 if(table==='three_things'){
  let one=false,patch=null,filters=[];
  const q=new Proxy({}, {get(_,key){
@@ -408,7 +408,7 @@ await page.waitForFunction(()=>window.threeRows[0].feedback==='negative');
 assert.equal(await negative.getAttribute('aria-pressed'),'true');
 assert.equal(await page.evaluate(()=>window.threeRows[0].status),'suggested','Reaction does not complete or clear a suggestion');
 await page.locator('#back-to-games').click();
-assert.match(await page.locator('#play-claim-budget').textContent(),/0\/5 claims used today/);
+assert.equal(await page.locator('#play-claim-budget').count(),0);
 await page.locator('#open-wordle').click();
 await page.locator('#wordle-screenshot').setInputFiles({
  name:'finished.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10])
@@ -420,10 +420,13 @@ assert.equal(await review.evaluate(node=>getComputedStyle(node).whiteSpace),'pre
 assert.equal(await page.locator('#wordle-detected-answer').textContent(),'QUIET · 6/6');
 assert.deepEqual(await page.evaluate(()=>window.wordleUpload),{name:'wordle-screenshot',type:'image/png',size:8});
 assert.equal(await page.evaluate(()=>window.wordleSaved.length),0,'Nothing is saved until confirmation');
+const balanceBeforeWordle=Number(await page.locator('#coins').textContent());
 const date=await page.locator('#wordle-save-date').inputValue();
 assert.equal(date,await page.evaluate(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())));
 await page.getByRole('button',{name:'Save answer'}).click();
-await page.getByText('Saved QUIET for '+date+'.').waitFor();
+await page.getByText('Saved QUIET for '+date+'. Two coins earned.').waitFor();
+await page.waitForFunction(target=>Number(document.querySelector('#coins').textContent)===target,balanceBeforeWordle+2);
+assert.equal(await page.evaluate(()=>window.ledgerRows.filter(r=>r.reason?.startsWith('wordle_completion:')).length),1);
 assert.deepEqual(await page.evaluate(()=>window.wordleSaved),[{p_date:date,p_answer:'QUIET'}]);
 assert.ok(await page.locator('#wordle-screenshot').evaluate(input=>input.getBoundingClientRect().right<=input.closest('section').getBoundingClientRect().right),'File picker stays within the Wordle card');
 await page.evaluate(()=>{window.wordleForceError=true;});
@@ -434,28 +437,18 @@ await page.getByText('Mock unreadable board').waitFor();
 assert.equal(await review.textContent(),'','An unreadable upload clears the previous review');
 await page.getByRole('textbox',{name:'Answer',exact:true}).fill('crane');
 await page.getByRole('button',{name:'Save answer'}).click();
-await page.getByText('Saved CRANE for '+date+'.').waitFor();
+await page.getByText('Saved CRANE for '+date+'. Already credited for this date.').waitFor();
+assert.equal(await page.evaluate(()=>window.ledgerRows.filter(r=>r.reason?.startsWith('wordle_completion:')).length),1);
 assert.deepEqual(await page.evaluate(()=>window.wordleSaved.at(-1)),{p_date:date,p_answer:'CRANE'});
 
-for(let i=1;i<=4;i++){
- await page.locator('#wordle-claim').click();
- await page.waitForFunction(target=>window.playClaimCount===target,i);
- await page.waitForFunction(target=>document.querySelector('#play-claim-budget').textContent.includes(target+'/5 claims used today'),i);
- await page.locator('#wordle-claim').waitFor({state:'visible'});
- if(i<5)await page.waitForFunction(()=>!document.querySelector('#wordle-claim').disabled);
- assert.match(await page.locator('#play-claim-budget').textContent(),new RegExp(i+'/5 claims used today'));
-}
+assert.equal(await page.locator('#wordle-claim').count(),0);
 await page.locator('#back-wordle').click();
-await page.locator('#open-wumpus').click();
-await page.locator('#wumpus-claim').click();
-await page.waitForFunction(()=>window.playClaimCount===5);
-await page.waitForFunction(()=>document.querySelector('#play-claim-budget').textContent.includes('5/5 claims used today'));
-await page.waitForFunction(()=>document.querySelector('#wumpus-claim').disabled===true);
-assert.match(await page.locator('#play-claim-budget').textContent(),/5\/5 claims used today/);
-await page.locator('#back-wumpus').click();
-await page.locator('#open-2048').click();
-assert.equal(await page.locator('[id="2048-claim"]').isDisabled(),true,'All game buttons obey shared five-claim budget');
-assert.equal(await page.evaluate(()=>window.playClaimCalls),5,'Exactly five RPC claims, including four on Wordle');
+for(const game of ['wumpus','2048','sudoku']){
+ await page.locator('#open-'+game).click();
+ assert.equal(await page.locator('[id="'+game+'-claim"]').count(),0);
+ await page.locator('#back-'+game).click();
+}
+assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='claim_daily_game'||x==='play_claims_today').length),0,'No obsolete Play claim RPC is called');
 await page.locator('#tab-tasks').click();
 
 // Sleep UI module: range and two sessions starting on one Eastern day, including an overnight crossing.
@@ -548,8 +541,8 @@ await page.locator('[data-filter="anytime"]').click();
 assert.deepEqual(await page.locator('#tasks .task strong').allTextContents(),['Open task'],'Snapshot is detached from server array');
 await page.locator('#refresh').click();
 await page.waitForFunction(()=>document.querySelector('#tasks .task strong')?.textContent==='Updated from server');
-await page.waitForFunction(()=>document.querySelector('#coins')?.textContent==='3');
-assert.equal(await page.locator('#coinledger').textContent(),'25 earned · 22 spent','Full refresh combines new ledger debit and additional care');
+await page.waitForFunction(()=>document.querySelector('#coins')?.textContent==='5');
+assert.equal(await page.locator('#coinledger').textContent(),'27 earned · 22 spent','Full refresh combines Wordle reward, new ledger debit and additional care');
 assert.equal(await page.evaluate(()=>window.tableReads.reward_ledger||0),0,'Refresh still never selects raw ledger entries');
 assert.ok((await page.evaluate(()=>window.taskSelectCalls))>readsAfterLocal.tasks,'Explicit Refresh performs an authenticated task read');
 await page.evaluate(()=>{window.taskRows.find(x=>x.id==='open').title='Open task';});
@@ -1289,7 +1282,7 @@ const mysteryProof=await page.evaluate(id=>JSON.parse(localStorage.getItem('mock
 for(const m of mysteryProof)await vaultMove(m);
 await page.waitForFunction(()=>document.querySelector('#vault-reward').textContent.includes('Reward earned'));
 assert.equal(await hiddenGems.count(),0);assert.match(await page.locator('#vault-reward').innerText(),/\+5/);
-assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Gem Vault never uses shared Play claims');
+assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='claim_daily_game'||x==='play_claims_today').length),0,'Gem Vault never uses shared Play claims');
 await page.locator('#back-gem-vault').click();
 // A task option is visible from generation, survives restart/reload, and
 // can grant both compartments without spending the shared coins.
@@ -2086,7 +2079,7 @@ const solvedColors=await page.evaluate(async()=>{
 assert.deepEqual(await ngCells.evaluateAll(cells=>cells.map(n=>n.style.getPropertyValue('--ng-color'))),solvedColors,'Finished board exactly reproduces the full picture');
 assert.ok(await page.locator('#nonogram-board .ng-clue').evaluateAll(clues=>clues.every(n=>n.dataset.complete==='true')),'All clues confirm on final art reveal');
 assert.equal((await ngState()).balance,493);
-assert.equal(await page.evaluate(()=>window.playClaimCalls),0,'Nonogram never uses unrelated daily Play claims');
+assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='claim_daily_game'||x==='play_claims_today').length),0,'Nonogram never uses unrelated daily Play claims');
 assert.equal(await page.evaluate(()=>window.pictureRefillCalls.length),1,'Solving does not duplicate the in-flight refill');
 const balanceBeforeRefillWait=(await ngState()).balance;
 await page.locator('#nonogram-new').click();
