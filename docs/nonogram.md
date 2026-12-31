@@ -5,7 +5,7 @@ grid catalog. Fill and X modes permit tap or continuous swipes; Clear removes
 marks, and Pan scrolls the enlarged board. Undo is stroke-based, restart is free
 on an unfinished board, and progress is saved locally by owner and current
 instance. X marks are optional: the exact fill mask determines completion.
-The full RGB image and title are rendered only when the binary puzzle is solved.
+Filled cells gradually show their final RGB colors; if a background cell is filled by mistake, it gets a stable color from the picture palette, not an error indicator. Unmarked and X-marked cells never expose their target colors. On solution, the exact full RGB image and title are revealed.
 No direct hints, timers, AI or external service calls.
 
 The first picture is free. Subsequent pictures require one of a fixed menu of up
@@ -21,8 +21,8 @@ The private `bee.nonogram_catalog` mask is copied from the reviewed static
 asset data and verified against it by tests. Adding new certified assets requires
 updating the matching authoritative SQL catalog in an additive migration.
 The browser receives an asset ID/category only after entitlement. Static public
-assets are naturally inspectable; the UI never spoils a picture in a title,
-style, label or preview before solution. The authoritative RPC accepts only
+assets are naturally inspectable; the UI reveals artwork only on cells the player
+chooses to fill, and gives no correctness indicator or title before solution. The authoritative RPC accepts only
 authenticated-owner actions (`status`, `prepare`, `task`, `buy`, `reroll`, `claim`),
 not arbitrary pictures or amounts. One current progress row and one pending
 instance per owner, plus a per-picture seen/solved record, bound retained
