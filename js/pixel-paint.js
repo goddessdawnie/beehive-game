@@ -1,16 +1,21 @@
 // Display helpers (the authoritative generator and moves live in PostgreSQL).
-import {decodePictureGrid,validatePictureGrid} from './picture-grid.js?v=20261231-pixel-paint3';
-export function paintPicture(grid,size){
+import {decodePictureGrid,validatePictureGrid} from './picture-grid.js?v=20261231-pixel-paint4';
+export function paintPicture(grid,size,playColors=null,artColors=null){
  validatePictureGrid(grid);
- if(![16,32].includes(size)||![16,32].includes(grid.width)||grid.width!==grid.height)throw Error('Unsupported picture');
- const input=decodePictureGrid(grid),colors=[];
- for(let y=0;y<size;y++)for(let x=0;x<size;x++)colors.push(input[Math.floor(y*grid.height/size)*grid.width+Math.floor(x*grid.width/size)]);
+ if(![12,16,24,32].includes(size)||!((grid.width===grid.height&&[16,32].includes(grid.width))||(grid.width===24&&grid.height===32)||(grid.width===12&&grid.height===16)))throw Error('Unsupported picture');
+ const input=decodePictureGrid(grid),colors=playColors??[];
+ if(!playColors){
+  if(![16,32].includes(size))throw Error('Missing rectangular picture');
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++)colors.push(input[Math.floor(y*grid.height/size)*grid.width+Math.floor(x*grid.width/size)]);
+ }
+ const height=colors.length/size,original=artColors??colors;
+ if(![16,32].includes(height)||original.length!==colors.length||!colors.every(v=>Number.isInteger(v)&&v>=0&&v<grid.palette.length)||!original.every(v=>Number.isInteger(v)&&v>=0&&v<grid.palette.length))throw Error('Invalid picture color arrays');
  const bg=/^#[0-9a-f]{6}$/i.test(grid.paintBackground??'')?grid.paintBackground:'#c7d9ae';
- return {colors,palette:[bg,...grid.palette.slice(1)],title:grid.title,size};
+ return {colors,artColors:original,palette:[bg,...grid.palette.slice(1)],title:grid.title,size,height};
 }
 export function paintFrontier(f,size,i){
  if(!Array.isArray(f)||i<0||i>=f.length||f[i])return false;
- return i>=size*(size-2)||(i>=size&&f[i-size])||(i%size<size-1&&f[i+1])||(i<size*(size-1)&&f[i+size])||(i%size>0&&f[i-1]);
+ return i>=f.length-size*2||(i>=size&&f[i-size])||(i%size<size-1&&f[i+1])||(i<f.length-size&&f[i+size])||(i%size>0&&f[i-1]);
 }
 export function paintInk(hex){
  const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));

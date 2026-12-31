@@ -32,6 +32,19 @@ export async function testPixelPaintNative(a,b,observer,blocked){
  state=await once('prepare',state);
  const [buy,retryBuy]=await race('buy',state,{cost:50});
  assert.equal(buy.charged,true);assert.equal(retryBuy.charged,false);assert.equal(retryBuy.balance,152);assert.equal(retryBuy.overflow.length,1);
+ // Atomic linked pair with two overflow remnants, even when both clients
+ // retry simultaneously. One rescue debit; each slot is independent.
+ const pair=[{id:701,color:1,amount:4,partner:702,link:701},{id:702,color:2,amount:3,partner:701,link:701}];
+ const tray=Array.from({length:5},(_,i)=>({id:800+i,color:0,amount:1}));
+ await a.query("update bee.pixel_paint_progress set supply=$2,tray=$3,stuck=null,pending_id=null,overflow='[]',version=version+1 where owner_id=$1",[owner,JSON.stringify([[pair[0]],[pair[1]],[],[]]),JSON.stringify(tray)]);
+ state=await once('status',null);
+ const [parkPair,retryPair]=await race('park',state,{bucket:701});
+ assert.equal(parkPair.stuck.id,701);assert.equal(parkPair.stuck.additional[0].id,702);assert.deepEqual(parkPair.stuck,retryPair.stuck);
+ state=await once('prepare',parkPair);
+ const [rescuePair,retryRescue]=await race('buy',state,{cost:50});
+ assert.equal(rescuePair.charged,true);assert.equal(retryRescue.charged,false);assert.equal(retryRescue.balance,102);
+ assert.deepEqual(retryRescue.overflow.map(b=>b.id),[701,702]);assert.ok(retryRescue.overflow.every(b=>!b.partner&&!b.link));
+
  // The game-specific unseen adapter shares the same import lease.
  const before=(await a.query('select count(*)::int n from bee.picture_grid_library')).rows[0].n;
  assert.equal(before>=74,true);
