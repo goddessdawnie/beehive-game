@@ -1,4 +1,4 @@
-import {createPuzzleSearch,generationBudgetMs} from './kaedoku-generate.js?v=20270101-kaevariety1';
+import {createPuzzleSearch,generationBudgetMs} from './kaedoku-generate.js?v=20270101-kaedeep1';
 self.onmessage=({data})=>{
  try{
   const {n,tier,seed,recent,blocked}=data,search=createPuzzleSearch(n,tier,seed,recent,blocked);

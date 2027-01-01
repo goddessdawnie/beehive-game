@@ -1190,6 +1190,43 @@ assert.equal(await page.evaluate(key=>localStorage.getItem(key.slice(0,-5)),fall
 await page.evaluate(()=>{window.Worker=window.savedWorker;Math.random=window.originalKaeRandom;});
 
 
+// Draw a real advanced board through the same worker and phone/desktop UI.
+// The shared legacy achievement validator must still accept it as Fiendish.
+for(const [draw,label,seed] of [[.96,'Diabolical',908178],[.85,'Nefarious',405264]]){
+ await page.evaluate(({draw,seed})=>{window.originalKaeRandom=Math.random;let i=0;Math.random=()=>i++===0?draw:seed/4294967296;},{draw,seed});
+ await page.locator('#kaedoku-new').click();await page.locator('#kaedoku-new:enabled').waitFor({timeout:15000});
+ await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
+ assert.equal(await page.locator('#kaedoku-difficulty').innerText(),'Difficulty: '+label);
+ const advancedKey=await page.evaluate(()=>Object.keys(localStorage).find(k=>k.startsWith('beehive.kaedoku.v1.')&&!k.endsWith('.meta')));
+ const advanced=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),advancedKey);
+ assert.equal(advanced.generated.tier,'fiendish');
+ assert.equal(advanced.generated.challengeTier,label.toLowerCase());
+ assert.equal(await page.locator('#kaedoku-assistance').isVisible(),false,'New board stays free');
+ await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
+ assert.equal(await page.locator('#kaedoku-difficulty').innerText(),'Difficulty: '+label);
+ assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).generated.id,advancedKey),advanced.generated.id);
+ if(label==='Diabolical'){
+  const solution=await page.evaluate(async()=>{const {solve}=await import('./js/kaedoku.js');return solve(9,[...document.querySelectorAll('#kaedoku-grid .kaedoku-cell')].map(n=>Number(n.dataset.region)))[0];});
+  for(const i of solution){await kCell(i).click();await kCell(i).click();}
+  await page.waitForFunction(()=>document.querySelector('#kaedoku-reward').textContent.includes('5 🪙'));
+  assert.match(await page.locator('#kaedoku-progress').innerText(),/Diabolical conquered/);
+ }
+}
+
+
+const beforeRelax=await page.locator('#kaedoku-difficulty').innerText();
+await page.locator('#kaedoku-mode').click();
+assert.equal(await page.locator('#kaedoku-mode').getAttribute('aria-pressed'),'true');
+assert.equal(await page.locator('#kaedoku-difficulty').innerText(),beforeRelax,'Mode does not replace the current puzzle');
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
+assert.equal(await page.locator('#kaedoku-mode').getAttribute('aria-pressed'),'true');
+await page.evaluate(()=>{window.originalKaeRandom=Math.random;let i=0;Math.random=()=>i++===0?.85:20261226/4294967296;});
+await page.locator('#kaedoku-new').click();await page.locator('#kaedoku-new:enabled').waitFor({timeout:15000});
+await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
+assert.ok(['Difficulty: Moderate','Difficulty: Easy'].includes(await page.locator('#kaedoku-difficulty').innerText()),'Relaxing draw cannot be Nefarious despite the .85 draw');
+await page.locator('#kaedoku-mode').click();assert.equal(await page.locator('#kaedoku-mode').getAttribute('aria-pressed'),'false');
+
+
 await page.locator('#back-kaedoku').click();
 // Gem Vault is a first-class Play game, with actual paired tap movement.
 await page.locator('#open-gem-vault').click();

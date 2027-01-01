@@ -34,7 +34,7 @@ test('fresh Play shell version-matches coordinated cache-sensitive assets',()=>{
  assert.ok(html.includes('./css/beehive.css?v='+revision));
  assert.ok(read('js/nonogram-ui.js').includes('./nonogram.js?v='+revision),'Changed game logic must be cache-busted too');
  assert.ok(html.includes('./js/kaedoku-ui.js?v='+revision));
- for(const [file,dependency] of [['kaedoku-ui','kaedoku-generate'],['kaedoku-ui','kaedoku-draw'],['kaedoku-draw','kaedoku-worker'],['kaedoku-worker','kaedoku-generate']])assert.ok(read('js/'+file+'.js').includes('./'+dependency+'.js?v='+revision),'Fresh generator and worker assets must agree');
+ for(const [file,dependency] of [['kaedoku-ui','kaedoku-generate'],['kaedoku-ui','kaedoku-draw'],['kaedoku-draw','kaedoku-worker'],['kaedoku-worker','kaedoku-generate'],['kaedoku-generate','kaedoku-logic']])assert.ok(read('js/'+file+'.js').includes('./'+dependency+'.js?v='+revision),'Fresh generator and worker assets must agree');
 });
 test('owner can hide all three legacy links while keeping Wordle and our games',()=>{
  const hidden=['sudoku','wumpus','2048'];

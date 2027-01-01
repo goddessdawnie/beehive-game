@@ -104,7 +104,7 @@ function propagate(g,marks,trace=null){
    }
    return true;
   }
-  if(trace)trace.steps.push({place:s.place,remove:s.remove,text:s.layers.at(-1)});
+  if(trace)trace.steps.push({place:s.place,remove:s.remove,text:s.layers.at(-1),level:s.level});
   apply(marks,s);
  }
  return false;
@@ -142,6 +142,37 @@ export function gradePuzzle(n,regions){
  }
  if(!isSolved(n,regions,g.cells.filter(i=>marks[i]===2)))throw Error('Grading did not finish');
  return {tier:['easy','medium','hard','fiendish'][hardest],steps};
+}
+// Measure how hard the *least* costly available contradiction is at each
+// logical impasse. Counting only the first candidate would reward arbitrary
+// candidate ordering instead of reasoning complexity. No change to legacy
+// reward grades or the interactive teaching engine.
+export function challengeProfile(n,regions){
+ const g=geometry(n,regions),marks=Array(n*n).fill(0);
+ let conditionalSteps=0,longestProof=0,searchStalls=0,advancedSteps=0;
+ for(let step=0;step<n*n*2&&!isSolved(n,regions,g.cells.filter(i=>marks[i]===2));step++){
+  const logical=logicalStep(g,marks,2);
+  if(logical?.contradiction)throw Error('Invalid challenge board');
+  if(logical){if(logical.level>0)advancedSteps++;apply(marks,logical);continue;}
+  let best=null;
+  for(const i of g.cells.filter(i=>marks[i]===0)){
+   const copy=marks.slice(),trace={steps:[]};copy[i]=2;
+   if(!propagate(g,copy,trace))continue;
+   // Mechanical exclusions following a placement are not independent deductions.
+   const cost=trace.steps.reduce((sum,s)=>sum+(s.place.length?1:s.level>0?s.level:0),0);
+   if(!best||cost<best.cost)best={i,cost};
+   if(cost===0)break;
+  }
+  conditionalSteps++;
+  if(best){longestProof=Math.max(longestProof,best.cost);marks[best.i]=1;}
+  else{
+   const proof=deepStep(g,marks);
+   if(!proof||proof.contradiction)throw Error('Cannot grade challenge board');
+   searchStalls++;apply(marks,proof);
+  }
+ }
+ if(!isSolved(n,regions,g.cells.filter(i=>marks[i]===2)))throw Error('Challenge grading did not finish');
+ return {conditionalSteps,longestProof,searchStalls,advancedSteps};
 }
 // A fully local, inspectable proof. No hypothetical move is committed.
 // Direct contradictions take precedence over deeper search because the
