@@ -263,6 +263,28 @@ try{
  assert.equal((await a.query("select count(*)::int n from public.tasks where owner_id=$1 and status='completed'",[rrOwner])).rows[0].n,0);
  await a.query("select set_config('request.jwt.claim.sub','',false)");
  console.log('PASS concurrent rerolls serialize by version; retry charges exactly once without task completion');
+ // Actual PostgreSQL contention: the provider attempt is reserved once;
+ // a simultaneous old-version click cannot redeem a newly substituted slot.
+ await a.query("update bee.play_task_batches set pull_slots=ARRAY[1],pull_started_at=null where owner_id=$1 and game_key='gem-vault' and instance_id=$2",[rrOwner,rrVault]);
+ const genStart=c=>c.query("select public.task_pull_begin($1,'gem-vault',$2,1) v",[rrOwner,rrVault]).then(r=>r.rows[0].v);
+ for(const c of [a,b]){await c.query('begin');await c.query('set local role service_role');}
+ assert.equal((await genStart(a)).reserved,true);
+ const secondStart=genStart(b);await blocked(observer,b,a);await a.query('commit');
+ assert.equal((await secondStart).reserved,false);await b.query('commit');
+ await a.query('begin');await a.query('set local role service_role');
+ const generatedItem={title:'Fold a fresh dish towel',detail:'Royal linen!',category:'household',difficulty:'tiny'};
+ const genResult=(await a.query("select public.task_pull_finish($1,'gem-vault',$2,1,$3::jsonb) v",[rrOwner,rrVault,JSON.stringify([generatedItem])])).rows[0].v;
+ assert.equal(genResult.menu_version,2);
+ await beginReroll(b);
+ const staleChoice=b.query("select public.gem_vault('task1',$1,null,null,1,1,null) v",[rrVault]).then(value=>({value}),error=>({error}));
+ await blocked(observer,b,a);await a.query('commit');assert.match((await staleChoice).error?.message||'',/Task menu changed/);await b.query('rollback');
+ await beginReroll(a);
+ const generatedDone=(await a.query("select public.gem_vault('task1',$1,null,null,1,2,null) v",[rrVault])).rows[0].v;
+ assert.ok(generatedDone.task_redeemed);await a.query('commit');
+ const genTask=(await a.query("select id,status from public.tasks where owner_id=$1 and title=$2",[rrOwner,generatedItem.title])).rows;
+ assert.equal(genTask.length,1);assert.equal(genTask[0].status,'completed');
+ assert.equal((await a.query("select sum(coins_delta)::int n from public.reward_ledger where owner_id=$1 and task_id=$2",[rrOwner,genTask[0].id])).rows[0].n,2);
+ console.log('PASS shared generated menu reservation, stale version race, and ordinary completion reward');
  // Different game adapters (not just different vault IDs) use one completion
  // receipt namespace. Race two distinct benefits for the same task.
  const sharedTask=(await a.query("insert into public.tasks(owner_id,title,difficulty,reward_coins) values($1,'Shared exchange fixture','medium',5) returning id",[vaultOwner])).rows[0].id;

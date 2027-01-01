@@ -158,19 +158,19 @@ test('work-compatible suggestions are a reversible preference rather than a ban'
 
 test('both Edge callers use the same snapshot without rerouting workers or editing Sol memory',()=>{
  const chat=readFileSync(new URL('../supabase/functions/kae-chat/index.ts',import.meta.url),'utf8');
- const three=readFileSync(new URL('../supabase/functions/three-things/index.ts',import.meta.url),'utf8');
+ const three=readFileSync(new URL('../supabase/functions/three-things/index.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../supabase/functions/_shared/task-pull.js',import.meta.url),'utf8');
  const migration=readFileSync(new URL('../supabase/migrations/20261126171000_bee_kae_situation.sql',import.meta.url),'utf8');
  assert.match(chat,/db\.rpc\("bee_kae_situation_snapshot"\)/);
- assert.match(three,/db\.rpc\("bee_kae_situation_snapshot"\)/);
+ assert.match(three,/db\.rpc\('bee_kae_situation_snapshot'\)/);
  assert.match(chat,/const situation=situationResult.error\|\|!situationResult.data/);
  assert.match(three,/const situation=situationResult.error\|\|!situationResult.data/);
  assert.match(chat,/const memoryGuidance=curatedMemory/);
  assert.match(chat,/Dawn and you live ordinary, continuing lives/);
  assert.match(chat,/const estateGlimpse=JSON.stringify\(\{\s*situation,/);
  assert.match(three,/const context=\{situation,/);
- assert.match(three,/const freshCatalog=available\.filter/);
- assert.match(three,/catalogPoolForSituation\(freshCatalog,situation,preferWorkPool\)/);
- assert.match(three,/findSuggestionCollision\(item,openTasks.data\|\|\[\],recentTitlesToAvoid,accepted\)/);
+ assert.match(three,/const available=catalog.data\.filter/);
+ assert.match(three,/catalogPoolForSituation\(available,situation/);
+ assert.match(three,/findSuggestionCollision\(result,open,recent,accepted\)/);
  assert.match(migration,/public\.bee_kae_situation_snapshot/);
  assert.match(migration,/auth\.uid\(\)/);
  assert.match(migration,/grant execute on function public\.bee_kae_situation_snapshot\(\) to authenticated/);

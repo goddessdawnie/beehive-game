@@ -1,7 +1,6 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import {drawKindFor,FRESH_KINDS,repeatedPhrase,stockFormula,creativeQuestFor,clean,validMessage,validSeed,localMessage,proof,fingerprint,taskMessage,normalized} from "../../../js/cryptogram.js";
+import {drawKindFor,FRESH_KINDS,repeatedPhrase,stockFormula,clean,validMessage,validSeed,localMessage,proof,fingerprint,taskMessage,normalized} from "../../../js/cryptogram.js";
 import {recentConversationMessages,compactRecentTaskActivity} from "../kae-chat/history-context.js";
-import {violatesCreativePreference} from "../three-things/suggestion-guard.js";
 import {generateCreativeQuest,questConflict} from "./creative-quest.js";
 import {generateFreshMessage,sanitizeAvoid} from "./fresh-message.js";
 const origin="https://goddessdawnie.github.io";
@@ -68,23 +67,24 @@ Deno.serve(async(req:Request)=>{
     const done=await admin.rpc("cryptogram_finish_fresh",{p_owner:user.id,p_id:id,p_hash:await fingerprint(line)});
     return done.error||done.data!==true?reply({fallback:true}):reply({line,category:kind});
    }
-   if(kind==="task"&&creativeQuestFor(seed)&&apiKey){
+   if(kind==="task"){
+    if(!apiKey)return reply({fallback:true});
     const creative=await admin.rpc("cryptogram_reserve_creative",{p_owner:user.id,p_id:id,p_seed:seed});
     if(creative.error)return reply({fallback:true});
     if(creative.data?.reserved){
-     const quest=await generateCreativeQuest(db,user.id,creative.data.history,seed,apiKey).catch(()=>null);
+     const quest=await generateCreativeQuest(db,user.id,creative.data.history,seed,apiKey,fetch,creative.data.candidates||[]).catch(()=>null);
      if(!quest)return reply({fallback:true});
-     const line=taskMessage(quest.title,seed);
+     const proposed=clean(quest.line);
+     const line=validMessage(proposed)&&normalized(proposed).includes(normalized(quest.title))&&!stockFormula(proposed)&&!repeatedPhrase(proposed,avoid)?proposed:taskMessage(quest.title,seed);
      if(!validMessage(line))return reply({fallback:true});
-     const done=await admin.rpc("cryptogram_finish_creative",{p_owner:user.id,p_id:id,p_hash:await fingerprint(line),p_title:quest.title,p_detail:quest.detail,p_category:quest.category,p_difficulty:quest.difficulty});
+     const done=await admin.rpc("cryptogram_finish_task_pull",{p_owner:user.id,p_id:id,p_hash:await fingerprint(line),p_title:quest.title,p_detail:quest.detail,p_category:quest.category,p_difficulty:quest.difficulty,p_source:quest.source||null,p_source_id:quest.source_id||null,p_source_version:quest.source_updated_at||null});
      return done.error||done.data!==true?reply({fallback:true}):reply({line,category:kind});
     }
+    return reply({fallback:true});
    }
    const reserve=await admin.rpc("cryptogram_reserve",{p_owner:user.id,p_id:id,p_seed:seed,p_kind:kind});
    if(reserve.error||!reserve.data?.reserved)return reply({fallback:true});
-   // Other task draws use actual selected Beehive records; no AI needed.
-   if(kind==="task"&&violatesCreativePreference({title:reserve.data.title}))return reply({fallback:true});
-   const line=kind==="task"?taskMessage(reserve.data.title,seed):await personalLine(db,avoid);
+   const line=await personalLine(db,avoid);
    if(!validMessage(line))return reply({fallback:true});
    const done=await admin.rpc("cryptogram_finish_issue",{p_owner:user.id,p_id:id,p_hash:await fingerprint(line)});
    if(done.error||done.data!==true)return reply({fallback:true});

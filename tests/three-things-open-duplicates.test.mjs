@@ -50,11 +50,13 @@ test('guard checks full owner-scoped open tasks, recent suggestions, and current
 
 test('no duplicate or auth bypass is inserted by the Edge Function when collisions persist',()=>{
  const source=readFileSync(new URL('../supabase/functions/three-things/index.ts',import.meta.url),'utf8');
- assert.match(source,/findSuggestionCollision/);
- assert.match(source,/\.eq\("owner_id",user\.id\)\.eq\("status","open"\)/);
- assert.match(source,/openTasks\.count>150/);
- assert.match(source,/collision\|\|violatesCreativePreference/);
- assert.ok(source.indexOf('if(collision||violatesCreativePreference')<source.indexOf('db.from("three_things").insert('));
+ assert.match(source,/generateTaskPull/);
+ const shared=readFileSync(new URL('../supabase/functions/_shared/task-pull.js',import.meta.url),'utf8');
+ assert.match(shared,/\.eq\('owner_id',owner\)/);
+ assert.match(shared,/q=>q\.eq\('status','open'\)/);
+ assert.match(shared,/result.count>max/);
+ assert.match(shared,/violatesCreativePreference\(result\)\|\|findSuggestionCollision/);
+ assert.ok(source.indexOf('if(!items)return reply')<source.indexOf('db.from("three_things").insert('));
  assert.match(source,/db\.auth\.getUser\(token\)/);
  assert.match(source,/\.\.\.x,owner_id:user\.id/);
 });

@@ -55,6 +55,17 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
     return {data,error:null};
    }
   }
+  if(name==='task-pull'){
+   if(window.mockTaskPullGenerated&&body.game==='nonogram'){
+    const key='mock-nonogram-'+window.authUser.id,st=JSON.parse(localStorage.getItem(key));
+    if(st.pending_id===body.instance&&st.menu_version===body.version){
+     window.mockTaskPullGenerated=false;st.menu_version++;
+     st.task_offers=st.task_offers.map(o=>o.slot===3?{slot:3,title:'Fold a clean dish towel',difficulty:'tiny',detail:'My royal linen awaits.'}:o);
+     localStorage.setItem(key,JSON.stringify(st));return {data:{menu_version:st.menu_version,task_offers:st.task_offers},error:null};
+    }
+   }
+   return {data:null,error:{message:'No generated options this time'}};
+  }
   if(name==='picture-grid-refill'){window.pictureRefillCalls.push(body);return {data:{started:true},error:null};}
   if(name==='kaedoku-achievement'){const {validateGenerated}=await import(location.origin+'/js/kaedoku-generate.js');const r=validateGenerated(body.n,body.layout,body.solution);if(!r)return {data:null,error:{message:'Invalid generated solution'}};const awarded=!window.kaedokuClaims.includes(r.id);window.kaedokuClaims.push(r.id);return {data:{coins:r.tier==='fiendish'?5:2,awarded},error:null};}
   window.wordleUpload={name,type:body.type,size:body.size};
@@ -2013,7 +2024,7 @@ assert.equal((await ngState()).balance,500);
 await page.locator('#nonogram-close-menu').click();
 assert.equal(await ngCells.nth(0).getAttribute('data-mark'),'1');
 await page.locator('#nonogram-new').click();
-await page.evaluate(()=>{window.mockNgLoseReroll=true;});
+await page.evaluate(()=>{window.mockNgLoseReroll=true;window.mockTaskPullGenerated=true;});
 await page.locator('#nonogram-task-reroll').click();
 await page.locator('#nonogram-confirm-buy').click();
 await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('Connection dropped'));
@@ -2027,7 +2038,8 @@ await page.evaluate(()=>{const k='mock-nonogram-'+window.authUser.id,s=JSON.pars
 const ngBeforeThirdConfirm=await exchangeCalls('nonogram');
 await touchScrollOffer('#nonogram-task-unlock-slot-3');
 await touchSelect('#nonogram-task-unlock-slot-3');
-await verifyAdjacentConfirmation('nonogram',3,'Fill water bottle');
+assert.equal(await page.locator('#nonogram-task-detail-slot-3').innerText(),'My royal linen awaits.');
+await verifyAdjacentConfirmation('nonogram',3,'Fold a clean dish towel');
 assert.deepEqual(await exchangeCalls('nonogram'),ngBeforeThirdConfirm,'Third selection is also locally confirmed before any mutation');
 await page.evaluate(()=>{const b=document.querySelector('#nonogram-confirm-buy');b.click();b.click();});
 await page.waitForFunction(()=>document.querySelector('#nonogram-status').textContent.includes('New picture unlocked'));
