@@ -111,3 +111,15 @@ substituted task. A completed entitlement's retry still restores the receipt.
 The original location snapshot and any redeemed task links are retained.
 
 Paintworks reserves three offers only when a sixth leftover bucket cannot fit into the five-slot tray. The server validates the active board/version and pending overflow, then atomically redeems a task or spends 50 coins to put that exact bucket into a temporary non-reusable slot. The slot disappears when emptied. Rerolls use the existing 10-coin menu/version contract. Restart is free, abandons unused offers without removing completed task links or undoing legitimate debits. New pictures are free; source-generated supply has a certified no-rescue witness.
+
+### Kaedoku assistance
+Each new teaching deduction and each newly entered Possibilities trial uses the shared
+three-task menu (mixed generation, 10-coin reroll, 50-coin skip). Normal moves,
+reset, undo, Keep/Discard, new boards and reopening the same paid proof are free.
+The local board stores a request identity before contacting the server; the game-specific
+authenticated RPC atomically grants assistance on the reserved batch with the task
+completion or coin debit. Uncertain redemption is checked using the same receipt before
+the board can change. A paid visual proof previews only deterministic deductions;
+Apply is one undoable move. Existing active hypothesis saves remain playable. A previously
+granted receipt cannot charge twice; unused choices are removed after grant, and unpaid
+abandoned menus older than a day are pruned on a new request.

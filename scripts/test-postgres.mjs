@@ -78,6 +78,20 @@ try{
  assert.deepEqual(await generatedClaim(other),{coins:2,awarded:true});
  await a.query('rollback');
  console.log('PASS generated reward registration and owner-scoped replay protection');
+ // One owner-scoped assistance receipt serializes paid and task retries.
+ const helpOwner=randomUUID(),helpId='hint:'+randomUUID();
+ await a.query('insert into auth.users values($1)',[helpOwner]);
+ await a.query('insert into public.pet_state(owner_id,comfort_value,comfort_updated_at) values($1,20,now())',[helpOwner]);
+ await a.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,100,'test assistance')",[helpOwner]);
+ const help=async(c,action,cost=null)=>{const r=await c.query("select public.kaedoku_assistance($1,$2,'Anywhere',null,$3,null,null) v",[action,helpId,cost]);return r.rows[0].v;};
+ const helpBegin=async(c)=>{await c.query('begin');await c.query("select set_config('request.jwt.claim.sub',$1,true)",[helpOwner]);await c.query('set local role authenticated');};
+ await helpBegin(a);assert.equal((await help(a,'prepare')).granted,false);await a.query('commit');
+ await helpBegin(a);await helpBegin(b);assert.ok((await help(a,'buy',50)).charged);
+ const waiting=help(b,'buy',50);await blocked(observer,b,a);await a.query('commit');
+ const again=await waiting;assert.ok(again.granted);assert.equal(again.charged,false);await b.query('commit');
+ assert.equal((await observer.query("select count(*)::int n from public.reward_ledger where owner_id=$1 and coins_delta=-50",[helpOwner])).rows[0].n,1);
+ console.log('PASS Kaedoku assistance receipt race, one debit');
+
 
  // Simultaneous receipt and immediate task claims are serialized at the owner
  // lock; a lost response returns the previously committed terminal outcome.

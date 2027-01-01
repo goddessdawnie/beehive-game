@@ -14,7 +14,7 @@ Deno.serve(async(req:Request)=>{
   if(authError||!user)return reply({error:"Sign in required"},401);
   const raw=await req.text();if(raw.length>1024)return reply({error:"Invalid menu"},400);
   const {game,instance,version}=JSON.parse(raw);
-  if(!["nonogram","pixel-paint","gem-vault"].includes(game)||typeof instance!=="string"||instance.length<1||instance.length>128||!Number.isInteger(version)||version<0)return reply({error:"Invalid menu"},400);
+  if(!["nonogram","pixel-paint","gem-vault","kaedoku"].includes(game)||typeof instance!=="string"||instance.length<1||instance.length>128||!Number.isInteger(version)||version<0)return reply({error:"Invalid menu"},400);
   const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
   const args={p_owner:user.id,p_game:game,p_instance:instance,p_version:version};
   const begin=await admin.rpc("task_pull_begin",args);

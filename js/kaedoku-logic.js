@@ -13,7 +13,7 @@ function geometry(n,regions){
  const blocks= cells.map(a=>cells.filter(b=>a!==b&&(ids.some(map=>map[a]===map[b])||(Math.abs(ids[0][a]-ids[0][b])<=1&&Math.abs(ids[1][a]-ids[1][b])<=1))));
  return {n,cells,ids,groups,all:groups.flat(),blocks};
 }
-const outcome=(level,place,remove,layers)=>({level,place,remove,layers});
+const outcome=(level,place,remove,layers,proof={})=>({level,place,remove,layers,proof});
 function logicalStep(g,marks,limit=3){
  const {n,cells,groups,all,blocks,ids}=g;
  const placed=cells.filter(i=>marks[i]===2), open=i=>marks[i]===0;
@@ -24,7 +24,7 @@ function logicalStep(g,marks,limit=3){
    'Look at the dragon in '+spot(a,n)+'.',
    'One dragon per row, column and territory; dragons also cannot touch, even diagonally.',
    'Exclude the remaining cells in that dragon’s row, column, territory and eight neighboring positions.'
-  ]);
+  ],{focus:[a],kind:'placed'});
  }
  const pending=all.filter(group=>!group.cells.some(i=>marks[i]===2));
  const options=new Map(pending.map(group=>[group,group.cells.filter(open)]));
@@ -35,7 +35,7 @@ function logicalStep(g,marks,limit=3){
    'Take another look at '+groupName(group)+'.',
    'Every '+['row','column','territory'][group.type]+' needs exactly one dragon. How many possible cells remain here?',
    'Only '+spot(c[0],n)+' remains possible in '+groupName(group)+'.'
-  ]);
+  ],{focus:group.cells,kind:'single'});
  }
  if(limit<1)return null;
  // Every candidate in one group excludes a common cell elsewhere; covers locked lines and adjacency.
@@ -50,13 +50,13 @@ function logicalStep(g,marks,limit=3){
      'Compare '+groupName(group)+' and '+groupName(locked)+'.',
      'Every possible dragon in '+groupName(group)+' lies inside '+groupName(locked)+'. That destination must already belong to this group.',
      'Exclude the other possible cells of '+groupName(locked)+' outside '+groupName(group)+'.'
-    ]);
+    ],{focus:c,kind:'locked'});
    }
    return outcome(1,[],remove,[
     'Look at the possible dragon positions in '+groupName(group)+' and the cells around them.',
     'A cell that would conflict with every candidate in this group cannot contain a dragon.',
     'Exclude '+remove.map(i=>spot(i,n)).join('; ')+'. Each is blocked no matter which candidate is chosen.'
-   ]);
+   ],{focus:c,kind:'common'});
   }
  }
  if(limit<2)return null;
@@ -81,7 +81,7 @@ function logicalStep(g,marks,limit=3){
      'Compare '+names(selected)+' with '+names(to)+'.',
      'These '+k+' '+typeName(a)+' can only use the same '+k+' '+typeName(b)+'. They must reserve all of them.',
      'In '+names(to)+', exclude every candidate outside '+names(selected)+'.'
-    ]);
+    ],{focus:selected.flatMap(x=>options.get(x)),kind:'hall'});
    }
   }
  }
@@ -91,12 +91,20 @@ function apply(marks,s){
  for(const i of s.remove)marks[i]=1;
  for(const i of s.place)marks[i]=2;
 }
-function propagate(g,marks){
+function propagate(g,marks,trace=null){
  for(let k=0;k<g.cells.length*2;k++){
-  if(conflicts(g.n,g.ids[2],g.cells.filter(i=>marks[i]===2)).size)return true;
+  const bad=conflicts(g.n,g.ids[2],g.cells.filter(i=>marks[i]===2));
+  if(bad.size){if(trace)trace.failure={kind:'conflict',cells:[...bad]};return true;}
   const s=logicalStep(g,marks,2);
   if(!s)return false;
-  if(s.contradiction)return true;
+  if(s.contradiction){
+   if(trace){
+    const group=g.all.find(h=>h.cells.every(i=>marks[i]===1));
+    trace.failure=group?{kind:'empty',group:groupName(group),cells:group.cells}:{kind:'capacity',cells:[]};
+   }
+   return true;
+  }
+  if(trace)trace.steps.push({place:s.place,remove:s.remove,text:s.layers.at(-1)});
   apply(marks,s);
  }
  return false;
@@ -111,7 +119,7 @@ function deepStep(g,marks){
     'Consider the candidates in '+groupName(g.groups[2][g.ids[2][i]])+'. One possible placement leads to a contradiction.',
     'Try a hypothetical dragon in '+spot(i,g.n)+', and follow its forced exclusions and placements. Can all groups still receive one?',
     'That assumption eventually leaves a group impossible or creates a conflict. Exclude '+spot(i,g.n)+'.'
-   ]);
+   ],{kind:'deep',focus:[i],assume:i});
   }
  }
  // A complete feasibility proof is a last-resort conditional hint, not an automatic answer.
@@ -121,7 +129,7 @@ function deepStep(g,marks){
    'Try conditional reasoning in '+groupName(g.groups[2][g.ids[2][i]])+'.',
    'Assume a dragon at '+spot(i,g.n)+'. Try to complete the remaining groups without breaking any rule.',
    'No valid completion exists under that assumption, so '+spot(i,g.n)+' must be excluded.'
-  ]);
+  ],{kind:'deep',focus:[i],assume:i});
  }
  return null;
 }
@@ -135,25 +143,88 @@ export function gradePuzzle(n,regions){
  if(!isSolved(n,regions,g.cells.filter(i=>marks[i]===2)))throw Error('Grading did not finish');
  return {tier:['easy','medium','hard','fiendish'][hardest],steps};
 }
-export function hintFor(n,regions,marks){
+// A fully local, inspectable proof. No hypothetical move is committed.
+// Direct contradictions take precedence over deeper search because the
+// player can see the entire reason without following a hidden solver.
+function directContradiction(g,marks){
+ const pending=g.all.filter(group=>!group.cells.some(i=>marks[i]===2));
+ for(const i of g.cells.filter(i=>marks[i]===0)){
+  const blocked=pending.find(group=>!group.cells.includes(i)&&group.cells.some(j=>marks[j]===0)&&group.cells.filter(j=>marks[j]===0).every(j=>g.blocks[i].includes(j)));
+  if(blocked){
+   const consequences=blocked.cells.filter(j=>marks[j]===0);
+   return outcome(3,[],[i],[
+    'Imagine a dragon at '+spot(i,g.n)+'.',
+    'That placement blocks every remaining candidate in '+groupName(blocked)+'.',
+    'Exclude '+spot(i,g.n)+'; '+groupName(blocked)+' still needs a dragon.'
+   ],{kind:'contradiction',focus:[i,...consequences],assume:i,consequences,group:groupName(blocked)});
+  }
+ }
+ return null;
+}
+const voice={
+ placed:'A dragon has claimed its territory. Do try to respect the borders.',
+ single:'His Lordship sees exactly one suitable residence. How embarrassing for the other squares.',
+ locked:'A territorial dispute, apparently. Observe which spaces are already spoken for.',
+ common:'Wherever this dragon settles, some neighbors are quite out of luck.',
+ hall:'A reservation for several dragons. The other guests will have to sit elsewhere.',
+ contradiction:'An excellent spot, if your ambition is to make the entire puzzle impossible.',
+ mistake:'An unfortunate little mark. His Lordship suggests reconsidering it.',
+ deep:'One of those seemingly promising placements has a rather fatal flaw.'
+};
+export function teachingHint(n,regions,marks){
  const g=geometry(n,regions),must=g.cells.filter(i=>marks[i]===2),excluded=g.cells.filter(i=>marks[i]===1);
- if(conflicts(n,regions,must).size){
-  const a=[...conflicts(n,regions,must)][0];
-  return ['Recheck '+groupName(g.groups[2][regions[a]])+'. Two dragons conflict.',
-   'Look at the dragon in '+spot(a,n)+'. Remember the row, column, territory and no-touch rules.'];
+ const bad=conflicts(n,regions,must);
+ if(bad.size){
+  const a=[...bad][0],solution=solve(n,regions,{limit:1})[0];
+  const wrong=must.find(i=>!solution?.includes(i))??a;
+  return {kind:'mistake',comment:voice.mistake,focus:[...bad],clear:[wrong],place:[],remove:[],text:'Two dragons conflict. Clear the incorrect dragon at '+spot(wrong,n)+' and check the highlighted row, column, territory or touching cells.'};
  }
  if(!solve(n,regions,{limit:1,must,excluded}).length){
-  // Identify an actual inconsistent mark against the unique solution; do not reveal it at first.
   const solution=solve(n,regions,{limit:1})[0];
-  if(!solution)return ['This board has no valid solution.'];
+  if(!solution)return null;
   const wrong=must.find(i=>!solution.includes(i))??excluded.find(i=>solution.includes(i));
-  return wrong===undefined?['Reconsider your existing marks. They cannot all be correct.']:[
-   'Something is wrong in the '+label(regions[wrong])+' territory. Reconsider your marks there.',
-   'Check '+spot(wrong,n)+'. Its current mark cannot be part of a valid solution.'
-  ];
+  if(wrong===undefined)return null;
+  return {kind:'mistake',comment:voice.mistake,focus:[wrong],clear:[wrong],place:[],remove:[],text:'Something is wrong in the '+label(regions[wrong])+' territory. The mark at '+spot(wrong,n)+' cannot be part of a valid solution. Clear it and reconsider.'};
  }
- if(isSolved(n,regions,must))return ['All dragons settled.'];
- return (logicalStep(g,marks,2)??deepStep(g,marks))?.layers??['Review the one-dragon-per-row, column and territory rule.'];
+ if(isSolved(n,regions,must))return null;
+ const basic=logicalStep(g,marks,2);
+ // A common-cell exclusion is exactly a direct contradiction: give the
+ // learner one concrete hypothetical and its exhausted group, rather than
+ // an opaque list of Xs. Prefer the simpler ordinary and Hall explanations.
+ const step=basic?.proof?.kind==='common'?(directContradiction(g,marks)??basic):(basic??directContradiction(g,marks)??deepStep(g,marks));
+ if(!step||step.contradiction)return null;
+ let proof=step.proof??{};const kind=proof.kind??'deep';
+ let explanation=step.layers.join(' '),traceSteps=[];
+ if(kind==='deep'&&Number.isInteger(proof.assume)){
+  const copy=marks.slice(),trace={steps:[],failure:null};copy[proof.assume]=2;
+  if(propagate(g,copy,trace)&&trace.failure){
+   const f=trace.failure;traceSteps=trace.steps.map(s=>s.text);
+   if(f.kind==='empty'){
+    const gone=f.cells.filter(i=>marks[i]===0);
+    proof={...proof,focus:[proof.assume,...f.cells],consequences:gone};
+    explanation='Assume a dragon at '+spot(proof.assume,n)+'. After its forced exclusions and '+trace.steps.length+' logical steps, '+f.group+' has no remaining candidate. Therefore exclude the assumed cell.';
+   }else if(f.kind==='conflict'){
+    proof={...proof,focus:[proof.assume,...f.cells]};
+    explanation='Assume a dragon at '+spot(proof.assume,n)+'. Following '+trace.steps.length+' forced deductions creates conflicting dragons. Therefore exclude the assumed cell.';
+   }
+  }
+ }
+ const focus=proof.focus??step.remove;
+ return {kind,comment:voice[kind]??voice.deep,focus:[...new Set([...focus,...step.remove,...step.place])],
+    assume:proof.assume,consequences:proof.consequences??[],clear:[],place:step.place,remove:step.remove,
+    text:explanation,layers:step.layers,traceSteps};
+}
+export function applyTeachingHint(marks,hint){
+ const next=marks.slice();
+ for(const i of hint.clear??[])next[i]=0;
+ for(const i of hint.remove??[])next[i]=1;
+ for(const i of hint.place??[])next[i]=2;
+ return next;
+}
+export function hintFor(n,regions,marks){
+ const hint=teachingHint(n,regions,marks);
+ if(!hint)return ['All dragons settled or no deduction available.'];
+ return hint.layers??[hint.text];
 }
 
 export const rewardCoins=tier=>tier==='fiendish'?5:tier==='hard'?2:0;

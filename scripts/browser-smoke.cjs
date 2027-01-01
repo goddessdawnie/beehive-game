@@ -80,6 +80,20 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  }
  if(name==='nonogram'&&['task','buy','reroll'].includes(args.p_action)||name==='gem_vault'&&['task1','task2','buy','buy2','reroll'].includes(args.p_action))
   window.exchangeMutations.push({game:name,action:args.p_action,slot:args.p_offer_slot??null});
+ if(name==='kaedoku_assistance'){
+ const key='mock-kaedoku-assist-'+window.authUser?.id+'-'+args.p_instance;
+ let st=JSON.parse(localStorage.getItem(key)||'null');
+ if(args.p_action==='prepare'&&!st)st={instance:args.p_instance,granted:false,menu_version:0,coin_cost:50,reroll_cost:10,balance:500,
+ task_offers:[{slot:1,title:'Clean one counter',difficulty:'tiny'},{slot:2,title:'Fold a towel',difficulty:'tiny'},{slot:3,title:'Wipe a door',difficulty:'medium'}]};
+ if(!st)return {data:null,error:{message:'Prepare first'}};
+ if(!st.granted&&['task','buy'].includes(args.p_action)){
+  if(args.p_action==='task'&&args.p_menu_version!==st.menu_version)return {data:null,error:{message:'Stale menu'}};
+  window.exchangeMutations.push({game:name,action:args.p_action,slot:args.p_offer_slot});
+  st.granted=true;st.task_offers=[];st.task_redeemed=args.p_action==='task';st.charged=args.p_action==='buy';
+ }
+ if(!st.granted&&args.p_action==='reroll'){st.menu_version++;st.task_offers=[{slot:1,title:'Clear a shelf',difficulty:'tiny'}];st.reroll_charged=true;}
+ localStorage.setItem(key,JSON.stringify(st));return {data:st,error:null};
+ }
  if(name==='pixel_paint'){
  const key='mock-pixel-paint-'+window.authUser?.id;
  let st=JSON.parse(localStorage.getItem(key)||'null'), awarded=false,charged=false,task_redeemed=false;
@@ -1060,13 +1074,31 @@ assert.equal(await page.locator('#kaedoku-difficulty').innerText(),'Difficulty: 
 assert.equal(await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('beehive.kaedoku.v1.')&&!k.endsWith('.meta'));return !!JSON.parse(localStorage.getItem(k)).generated;}),true,'Hard puzzle should be freshly generated');
 assert.ok(await page.locator('#kaedoku-grid').evaluate(node=>node.getBoundingClientRect().right<=window.innerWidth),'Kaedoku must not overflow the viewport');
 const beforeHints=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark));
-await page.locator('#kaedoku-hint').click();const hint1=await page.locator('#kaedoku-hint-text').innerText();assert.ok(hint1.length);
-await page.locator('#kaedoku-hint').click();assert.ok((await page.locator('#kaedoku-hint-text').innerText()).length>hint1.length);
-assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark)),beforeHints,'Hints must never change marks');
+const earnKaedokuHelp=async kind=>{
+ await page.locator('#kaedoku-'+kind).click();
+ await page.locator('#kaedoku-task-unlock').waitFor({state:'visible'});
+ await page.locator('#kaedoku-task-unlock').click();
+ await page.locator('#kaedoku-confirm-buy').click();
+ await page.locator('#kaedoku-assistance').waitFor({state:'hidden'});
+};
+await earnKaedokuHelp('hint');
+assert.ok((await page.locator('#kaedoku-hint-text').innerText()).length);
+assert.ok(await page.locator('#kaedoku-grid [data-proof]').count());
+const earnedCount=(await exchangeCalls('kaedoku_assistance')).length;
+await page.locator('#kaedoku-close-hint').click();
+await page.locator('#kaedoku-hint').click();
+assert.equal(await page.locator('#kaedoku-proof').isVisible(),true);
+assert.equal((await exchangeCalls('kaedoku_assistance')).length,earnedCount,'Reopening same proof is free');
+
+assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark)),beforeHints,'Preview never changes marks');
+await page.locator('#kaedoku-apply-hint').click();
+assert.notDeepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark)),beforeHints,'Apply makes the actual deduction');
+await page.locator('#kaedoku-undo').click();
+assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.mark)),beforeHints,'Hint is one undoable move');
 // Hypothesis mode has its own undo history, keeps changed/erased marks visible,
 // and preserves the checkpoint when leaving and returning to the puzzle.
 await kCell(0).click();
-await page.locator('#kaedoku-try').click();
+await earnKaedokuHelp('try');
 assert.equal(await page.locator('#kaedoku-undo').isDisabled(),true);
 await kCell(0).click();await kCell(0).click();await kCell(1).click();
 assert.equal(await kCell(0).getAttribute('data-mark'),'0');
@@ -1083,7 +1115,7 @@ assert.equal(await kCell(0).getAttribute('data-mark'),'1');
 assert.equal(await page.locator('#kaedoku-grid [data-provisional]').count(),0);
 await page.locator('#kaedoku-undo').click();
 assert.equal(await kCell(0).getAttribute('data-mark'),'0');
-await page.locator('#kaedoku-try').click();
+await earnKaedokuHelp('try');
 await kCell(0).click();await kCell(1).click();
 await page.locator('#kaedoku-keep').click();
 assert.equal(await page.locator('#kaedoku-grid [data-provisional]').count(),0);
@@ -1091,13 +1123,13 @@ assert.equal(await kCell(0).getAttribute('data-mark'),'1');
 await page.locator('#kaedoku-undo').click();
 assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 const actualSolution=await page.evaluate(async()=>{const {solve}=await import('./js/kaedoku.js');const regions=[...document.querySelectorAll('#kaedoku-grid .kaedoku-cell')].map(n=>Number(n.dataset.region));return solve(9,regions)[0];});
-await page.locator('#kaedoku-try').click();
+await earnKaedokuHelp('try');
 for(const i of actualSolution){await kCell(i).click();await kCell(i).click();}
 assert.match(await page.locator('#kaedoku-progress').innerText(),/This possibility solves/);
 assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),0,'Provisional solutions do not award coins');
 await page.locator('#kaedoku-discard').click();
 assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
-await page.locator('#kaedoku-try').click();
+await earnKaedokuHelp('try');
 for(const i of actualSolution){await kCell(i).click();await kCell(i).click();}
 await page.locator('#kaedoku-keep').click();
 await page.waitForFunction(()=>document.querySelector('#kaedoku-reward').textContent.includes('2 🪙'));
