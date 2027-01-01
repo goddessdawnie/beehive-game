@@ -330,3 +330,9 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 @keyframes kaedoku-spark {0%{transform:scale(1)}40%{transform:scale(1.035);text-shadow:0 0 .6em #efbc55}100%{transform:scale(1)}}
 .kaedoku-celebration {animation:kaedoku-spark .65s ease-out}
 @media(prefers-reduced-motion:reduce){.kaedoku-celebration{animation:none}}
+
+/* A tiny silent inspector while the worker searches; no artificial wait. */
+#kaedoku-generation.kaedoku-searching {min-height:2em;display:flex;align-items:center;gap:.5em}
+.kaedoku-search-dragon {display:inline-block;font-size:1.35em;transform-origin:50% 80%;animation:kaedoku-inspector .85s ease-in-out infinite alternate}
+@keyframes kaedoku-inspector {0%{transform:translateY(0) rotate(-12deg)}50%{transform:translateY(-.22em) rotate(0)}100%{transform:translateY(0) rotate(13deg)}}
+@media(prefers-reduced-motion:reduce){.kaedoku-search-dragon{animation:none}}

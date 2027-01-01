@@ -1,5 +1,5 @@
 import {ALPHABET,validMessage,validSeed,LABELS} from './cryptogram.js';
-import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270101-kaehints1';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270101-kaevariety1';
 import {GRADES,makeAcrostic,clueNumber,assign,checkedGuesses,acrosticSolved,acrosticHint,acrosticGivens,quoteClaim,recentClueBoards,rememberClueBoard} from './acrostic.js?v=20261231-acrostic2';
 const PREFIX='beehive.acrostic.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
