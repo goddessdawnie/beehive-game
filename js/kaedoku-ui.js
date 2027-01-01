@@ -1,12 +1,16 @@
 import {conflicts, isSolved, sizes,solve} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {hintFor,rewardCoins,territoryNames} from './kaedoku-logic.js';
+import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270101-kaehints1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaehints1';
 import {canonicalLayout,tierForDraw,validateGenerated,hasBalancedTerritories} from './kaedoku-generate.js';
 import {generateInWorker} from './kaedoku-draw.js';
-export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, claimReward=async()=>{throw Error('Reward service unavailable')}}){
-  let owner=null, state=null, undo=[], gesture=null, hintKey='',hintLevel=0,hintLayers=[];
+export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, taskLocation=()=> 'Anywhere', requestHelp=async()=>{throw Error('Assistance unavailable')}, claimReward=async()=>{throw Error('Reward service unavailable')}}){
+  let owner=null, state=null, undo=[], gesture=null, preview=null, gate=null, gateBusy=false, gateEpoch=0;
+  let previousConflicts=new Set();
   let meta={seen:{},pending:{},claimed:{},recent:{},generatedSeen:{}},rewardError=false,generating=false,generation=0;
   const staticKeys=new Map();
+  const pulse=(pattern)=>{try{globalThis.navigator?.vibrate?.(pattern);}catch{}};
+  const haptics={conflict:35,win:[30,45,65]};
   const bankKeys=n=>{if(!staticKeys.has(n))staticKeys.set(n,puzzleBank[n].map(s=>canonicalLayout(n,s)));return staticKeys.get(n);};
   const busy=new Set();
   const grid=el('kaedoku-grid');
@@ -69,7 +73,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     if(active)el('kaedoku-generation').textContent='Generating a new puzzle…';
   }
   async function newPuzzle(n){
-    if(!owner||generating||!sizes.includes(n))return;
+    if(!owner||generating||gate||!sizes.includes(n))return;
     finishGesture();
     const token=++generation,who=owner,tier=tierForDraw(random()),seed=Math.floor(random()*4294967296);
     setGenerating(true);
@@ -95,21 +99,21 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
       state={n,index,marks:Array(n*n).fill(0)};
       el('kaedoku-generation').textContent='Used a saved puzzle when fresh generation timed out or was unavailable.';
     }
-    rememberSeen();undo=[];save();setGenerating(false);paint();void drainRewards();
+    previousConflicts=new Set();rememberSeen();undo=[];save();setGenerating(false);paint();void drainRewards();
   }
   function setOwner(who){
     if(owner===who)return;
-    finishGesture();
+    finishGesture();gateEpoch++;gate=null;gateBusy=false;exchange.clear();el('kaedoku-assistance').hidden=true;
     generation++;setGenerating(false);el('kaedoku-generation').textContent='';
     owner=who;state=null;undo=[];resetHint();rewardError=false;
     if(!owner){el('kaedoku-grid').replaceChildren();meta={seen:{},pending:{},claimed:{},recent:{},generatedSeen:{}};return;}
     meta=readMeta();
-    state=load();if(state){undo=validUndo(state.undo,state.n);rememberSeen();}
+    state=load();if(state){undo=validUndo(state.undo,state.n);rememberSeen();previousConflicts=conflicts(state.n,regionList(),dragons());if(!state.hypothesis&&isSolved(state.n,regionList(),dragons()))state.celebrated=true;}else previousConflicts=new Set();
   }
   function open(){
     if(!owner)return;
     if(!state&&!generating)void newPuzzle(7);
-    else paint();
+    else {paint();if(state?.pendingHelp?.unresolved&&!gate)void beginHelp(state.pendingHelp.kind);}
     void drainRewards();
   }
   const regionList=()=>[...layoutFor()].map(Number);
@@ -117,7 +121,105 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   function remember(marks){
     undo.push(marks.slice());if(undo.length>100)undo.shift();
   }
-  function resetHint(){hintKey='';hintLevel=0;hintLayers=[];el('kaedoku-hint-text').textContent='';}
+  function resetHint(){
+    preview=null;el('kaedoku-proof').hidden=true;el('kaedoku-hint-text').textContent='';
+    if(state){delete state.hintGrant;delete state.pendingHelp;}
+  }
+  const assistanceKey=()=>puzzleId()+':'+state.marks.join('')+':'+(state.hypothesis?'trial':'normal');
+  const exchange=createPlayTaskExchangeUI({root:el('kaedoku-exchange'),prefix:'kaedoku',
+   onTask:slot=>{gate.slot=slot;gate.confirmation='task';paintGate();},
+   onCancel:()=>{gate.confirmation=null;gate.slot=null;paintGate();},
+   onReroll:()=>{gate.confirmation='reroll';paintGate();},
+   onConfirm:()=>void submitHelp()});
+  function paintGate(){
+   const panel=el('kaedoku-assistance');panel.hidden=!gate;
+   if(!gate){exchange.clear();return;}
+   const {data,confirmation,slot,kind,error}=gate,benefit=kind==='hint'?'a teaching hint':'a Possibilities session';
+   el('kaedoku-help-title').textContent='Unlock '+benefit;
+   el('kaedoku-help-status').textContent=error??(gateBusy?'Asking the bees…':'Choose a task or spend coins. Your normal task reward still applies.');
+   const pending=!!state?.pendingHelp?.unresolved;
+   el('kaedoku-help-buy').hidden=!data;
+   el('kaedoku-help-buy').disabled=!data||gateBusy||!!confirmation||pending||data.balance<data.coin_cost;
+   el('kaedoku-help-buy').textContent=data?'Skip · '+data.coin_cost+' 🪙':'Skip';
+   el('kaedoku-help-retry').hidden=!error||gateBusy;
+   el('kaedoku-help-close').disabled=gateBusy||pending;
+   exchange.paint({offers:data?.task_offers??[],selectedSlot:slot,captionText:'Kae proposes',canUnlock:!!data,
+    disabled:gateBusy||pending,pending:gateBusy,confirmation,coinCost:data?.coin_cost,coinAffordable:!!data&&data.balance>=data.coin_cost,
+    coinBenefit:benefit,taskBenefit:benefit,afterUnlock:'',canReroll:!!data,rerollCost:data?.reroll_cost,rerollAffordable:!!data&&data.balance>=data.reroll_cost});
+  }
+  function showProof(){
+   preview=teachingHint(state.n,regionList(),state.marks);
+   if(!preview)return;
+   el('kaedoku-proof').hidden=false;el('kaedoku-hint-voice').textContent='🐉 '+preview.comment;
+   el('kaedoku-hint-text').textContent=preview.text;
+   el('kaedoku-proof-trace').hidden=!preview.traceSteps?.length;el('kaedoku-proof-trace').open=false;
+   el('kaedoku-proof-steps').replaceChildren(...(preview.traceSteps??[]).map(line=>{const item=document.createElement('li');item.textContent=line;return item;}));
+   paint();
+   el('kaedoku-hint-text').scrollIntoView({block:'nearest',behavior:'auto'});
+  }
+  function startHypothesis(){
+   finishGesture();resetHint();state.hypothesis={base:state.marks.slice(),undo:undo.slice()};
+   undo=[];save();paint();
+  }
+  function grantHelp(){
+   const kind=gate.kind;gate=null;gateBusy=false;delete state.pendingHelp;paintGate();
+   if(kind==='hint'){state.hintGrant=assistanceKey();save();showProof();}
+   else startHypothesis();
+  }
+  async function callHelp(action,extra={}){
+   if(!gate||gateBusy||!owner)return;
+   const who=owner,epoch=gateEpoch,id=state.pendingHelp.id;
+   gateBusy=true;gate.error=null;paintGate();paint();
+   try{
+    const data=await requestHelp({owner:who,action,instance:id,location:state.pendingHelp.location,...extra});
+    if(owner!==who||epoch!==gateEpoch||!gate)return;
+    if(!data||data.instance!==id||typeof data.granted!=='boolean')throw Error('Assistance receipt unavailable');
+    if(data.granted){grantHelp();return;}
+    state.pendingHelp.unresolved=false;delete state.pendingHelp.rerollId;
+    gate.data={...data,task_offers:playTaskOffers(data.task_offers)};gate.confirmation=null;gate.slot=null;save();
+   }catch(error){
+    if(owner!==who||epoch!==gateEpoch||!gate)return;
+    gate.error=error?.message||'Could not reach the bees. Retry safely.';
+    gate.confirmation=null;gate.slot=null;
+   }finally{
+    if(owner===who&&epoch===gateEpoch){gateBusy=false;paintGate();paint();}
+   }
+  }
+  async function beginHelp(kind){
+   if(!state||!owner||generating||gate||isSolved(state.n,regionList(),dragons()))return;
+   if(kind==='hint'&&state.hintGrant===assistanceKey()){showProof();return;}
+   if(kind==='hint'&&!teachingHint(state.n,regionList(),state.marks))return;
+   finishGesture();preview=null;el('kaedoku-proof').hidden=true;
+   const key=assistanceKey();
+   if(state.pendingHelp?.kind!==kind||state.pendingHelp?.key!==key){
+    state.pendingHelp={kind,key,id:kind+':'+crypto.randomUUID(),location:taskLocation(),unresolved:false};
+   }
+   gateEpoch++;gate={kind,data:null,confirmation:null,slot:null,error:null};save();
+   paintGate();paint();el('kaedoku-assistance').scrollIntoView({block:'nearest',behavior:'auto'});await callHelp('prepare');
+  }
+  async function submitHelp(){
+   if(!gate?.data||gateBusy||state.pendingHelp.unresolved)return;
+   const {data,slot,confirmation}=gate;
+   if(confirmation==='reroll'){
+    const id=state.pendingHelp.rerollId??crypto.randomUUID();state.pendingHelp.rerollId=id;save();
+    await callHelp('reroll',{cost:data.reroll_cost,menuVersion:data.menu_version,rerollId:id});
+   }else if(confirmation==='task'||confirmation==='coins'){
+    state.pendingHelp.unresolved=true;save();
+    await callHelp(confirmation==='task'?'task':'buy',{slot,cost:confirmation==='coins'?data.coin_cost:null,menuVersion:data.menu_version});
+   }
+  }
+  el('kaedoku-help-buy').onclick=()=>{if(gate&&!gateBusy){gate.confirmation='coins';paintGate();}};
+  el('kaedoku-help-retry').onclick=()=>void callHelp('prepare');
+  el('kaedoku-help-close').onclick=()=>{
+   if(!gate||gateBusy||state.pendingHelp.unresolved)return;
+   gateEpoch++;gate=null;paintGate();paint();
+  };
+  el('kaedoku-close-hint').onclick=()=>{preview=null;el('kaedoku-proof').hidden=true;paint();};
+  el('kaedoku-apply-hint').onclick=()=>{
+   if(!state||!preview||state.hintGrant!==assistanceKey()||gate)return;
+   remember(state.marks);state.marks=applyTeachingHint(state.marks,preview);resetHint();save();paint();
+  };
+
   function rewardFeedback(){
     const status=el('kaedoku-reward'),retry=el('kaedoku-retry-reward');
     const pending=Object.keys(meta.pending).length;
@@ -158,7 +260,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   el('kaedoku-retry-reward').onclick=()=>void drainRewards();
   window.addEventListener('online',()=>void drainRewards());
   function cycle(index){
-    if(!state||!owner||generating)return;
+    if(!state||!owner||generating||gate)return;
     remember(state.marks);
     state.marks[index]=(state.marks[index]+1)%3;
     resetHint();save();paint(index);
@@ -200,7 +302,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     if(grid.hasPointerCapture(id))grid.releasePointerCapture(id);
   }
   grid.addEventListener('pointerdown',e=>{
-    if(!state||!owner||generating||gesture||!e.isPrimary||e.button!==0)return;
+    if(!state||!owner||generating||gate||gesture||!e.isPrimary||e.button!==0)return;
     const index=hit(e.clientX,e.clientY);
     if(index===null)return;
     gesture={id:e.pointerId,start:index,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,dragging:false,changed:false,erase:state.marks[index]===1};
@@ -233,7 +335,18 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
       const provisional=!!state.hypothesis&&mark!==state.hypothesis.base[i];
       if(provisional)b.dataset.provisional='true';
       b.textContent=mark===2?'🐉':mark===1?'×':'';
-      b.setAttribute('aria-label','Row '+(r+1)+', column '+(c+1)+', territory '+(region+1)+' '+territoryNames[region]+', '+(mark===2?'dragon':mark===1?'excluded':'empty')+(bad.has(i)?', conflicting':'')+(provisional?', provisional':''));
+      if(preview){
+       const target=preview.remove.includes(i)||preview.place.includes(i)||preview.clear.includes(i);
+       const relevant=preview.focus.includes(i)||target;
+       b.classList.toggle('kaedoku-proof-dim',!relevant);
+       if(relevant)b.dataset.proof='focus';
+       if(preview.consequences.includes(i)){b.dataset.proof='consequence';b.textContent='⊗';}
+       if(preview.remove.includes(i)){b.dataset.proof='exclude';b.textContent='⊗';}
+       if(preview.place.includes(i)){b.dataset.proof='place';b.textContent='🐉?';}
+       if(preview.clear.includes(i)){b.dataset.proof='clear';}
+       if(preview.assume===i){b.dataset.proof='assume';b.textContent='🐉?';}
+      }
+      b.setAttribute('aria-label','Row '+(r+1)+', column '+(c+1)+', territory '+(region+1)+' '+territoryNames[region]+', '+(mark===2?'dragon':mark===1?'excluded':'empty')+(bad.has(i)?', conflicting':'')+(provisional?', provisional':'')+(b.dataset.proof?', hint '+b.dataset.proof:''));
       b.classList.toggle('kaedoku-conflict',bad.has(i));
       // Pointer gestures are handled on the stable grid; keyboard/assistive clicks still work.
       b.onclick=e=>{if(e.detail===0&&!gesture)cycle(i);};
@@ -250,20 +363,25 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     el('kaedoku-try').disabled=won;
     el('kaedoku-hypothesis-actions').hidden=!hypothesis;
     el('kaedoku-hypothesis-status').hidden=!hypothesis;
-    el('kaedoku-progress').textContent=won?(hypothesis?'This possibility solves the puzzle! Keep it to finish.':'All dragons settled. His Lordship approves!'):placed.length+' / '+n+' dragons'+(bad.size?' · Some dragons are too close or share territory.':'');
+    const newWin=won&&!hypothesis&&!state.celebrated;
+    if(newWin){state.celebrated=true;save();pulse(haptics.win);}
+    else if(!hypothesis&&[...bad].some(i=>!previousConflicts.has(i)))pulse(haptics.conflict);
+    previousConflicts=bad;
+    el('kaedoku-progress').classList.toggle('kaedoku-celebration',newWin);
+    el('kaedoku-progress').textContent=won?(hypothesis?'This possibility solves the puzzle! Keep it to finish.':(tier==='fiendish'?'All dragons settled. A fiendish conquest! His Lordship is grudgingly impressed.':'All dragons settled. His Lordship approves!')):placed.length+' / '+n+' dragons'+(bad.size?' · Some dragons are too close or share territory.':'');
     el('kaedoku-undo').disabled=!undo.length;
     el('kaedoku-hint').disabled=won;
     if(won&&!hypothesis)queueReward();rewardFeedback();
     if(generating)setGenerating(true);
+    else {
+     grid.inert=!!gate;grid.setAttribute('aria-busy',String(!!gateBusy));
+     for(const id of ['new','size','keep','discard'])el('kaedoku-'+id).disabled=!!gate;
+     if(gate)for(const id of ['undo','reset','hint','try'])el('kaedoku-'+id).disabled=true;
+    }
   }
-  el('kaedoku-try').onclick=()=>{
-    if(!state||!owner||state.hypothesis||isSolved(state.n,regionList(),dragons()))return;
-    finishGesture();
-    state.hypothesis={base:state.marks.slice(),undo:undo.slice()};
-    undo=[];save();paint();
-  };
+  el('kaedoku-try').onclick=()=>{if(state&&!state.hypothesis)void beginHelp('possibility');};
   function endHypothesis(keep){
-    if(!state?.hypothesis||!owner)return;
+    if(!state?.hypothesis||!owner||gate)return;
     finishGesture();
     const {base,undo:priorUndo}=state.hypothesis;
     delete state.hypothesis;undo=priorUndo;
@@ -274,25 +392,19 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   }
   el('kaedoku-keep').onclick=()=>endHypothesis(true);
   el('kaedoku-discard').onclick=()=>endHypothesis(false);
-  el('kaedoku-undo').onclick=()=>{if(!state||!undo.length)return;finishGesture();state.marks=undo.pop();resetHint();save();paint()};
+  el('kaedoku-undo').onclick=()=>{if(!state||!undo.length||gate)return;finishGesture();state.marks=undo.pop();resetHint();save();paint()};
   el('kaedoku-reset').onclick=()=>{
-    if(!state||!owner||state.marks.every(m=>m===0))return;
+    if(!state||!owner||gate||state.marks.every(m=>m===0))return;
     finishGesture();remember(state.marks);state.marks=Array(state.n*state.n).fill(0);
     resetHint();save();paint();
   };
   el('kaedoku-new').onclick=()=>{
-    if(generating)return;
+    if(generating||gate)return;
     const n=Number(el('kaedoku-size').value);
     if(!state||(!state.hypothesis&&(state.marks.every(m=>!m)||isSolved(state.n,regionList(),dragons())))||window.confirm('Start another puzzle? Your current board will be replaced.'))newPuzzle(n);
     else el('kaedoku-size').value=state.n;
   };
-  el('kaedoku-hint').onclick=()=>{
-    if(!state)return;
-    const key=puzzleId()+':'+state.marks.join('');
-    if(key!==hintKey){hintKey=key;hintLevel=0;hintLayers=hintFor(state.n,regionList(),state.marks);}
-    else hintLevel=Math.min(hintLevel+1,hintLayers.length-1);
-    el('kaedoku-hint-text').textContent=hintLayers.slice(0,hintLevel+1).join(' ');
-  };
+  el('kaedoku-hint').onclick=()=>void beginHelp('hint');
   return {setOwner,open};
 }
 

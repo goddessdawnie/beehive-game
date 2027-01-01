@@ -8,7 +8,7 @@ import {candidate} from '../js/gem-vault-generator.js';
 test('boost task weights respect the Eastern Anytime boundary without changing eligibility, and both menu paths share the weighted draw',async()=>{
  const db=new PGlite(),owner=randomUUID(),other=randomUUID();
  const q=async(sql,args=[])=>(await db.query(sql,args)).rows;
- const snapshot=()=>q("select to_jsonb(b)-'pull_slots'-'pull_started_at' batch,(select jsonb_agg(to_jsonb(o)-'detail'-'category'-'source_updated_at' order by o.slot) from bee.play_task_offers o where o.owner_id=b.owner_id and o.game_key=b.game_key and o.instance_id=b.instance_id) offers from bee.play_task_batches b where b.owner_id=$1 and b.game_key='legacy-game'",[other]);
+ const snapshot=()=>q("select to_jsonb(b)-'pull_slots'-'pull_started_at'-'assistance_granted_at' batch,(select jsonb_agg(to_jsonb(o)-'detail'-'category'-'source_updated_at' order by o.slot) from bee.play_task_offers o where o.owner_id=b.owner_id and o.game_key=b.game_key and o.instance_id=b.instance_id) offers from bee.play_task_batches b where b.owner_id=$1 and b.game_key='legacy-game'",[other]);
  let before;
  try{
   await initializeFixture(db,owner,other,{beforeMigration:async(_,path)=>{
