@@ -1,7 +1,7 @@
 import {conflicts, isSolved, sizes,solve} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
 import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270101-kaehints1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-taskpull1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaehints1';
 import {canonicalLayout,tierForDraw,validateGenerated,hasBalancedTerritories} from './kaedoku-generate.js';
 import {generateInWorker} from './kaedoku-draw.js';
 export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, taskLocation=()=> 'Anywhere', requestHelp=async()=>{throw Error('Assistance unavailable')}, claimReward=async()=>{throw Error('Reward service unavailable')}}){
