@@ -1,0 +1,45 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {randomUUID} from 'node:crypto';
+import {initializeFixture} from './database-fixture.mjs';
+test('authenticated CSV batch is atomic, owner-scoped and preserves all earned rewards/history',async()=>{
+ const db=new PGlite(),owner=randomUUID(),other=randomUUID(),a=randomUUID(),b=randomUUID(),foreign=randomUUID(),t=randomUUID(),h=randomUUID(),rec=randomUUID(),series=randomUUID(),newP=randomUUID(),newT=randomUUID();
+ const stamp='2026-12-30T00:00:00.123456Z';
+ const row=(id,action,patch={},expected_updated_at=action==='add'?null:stamp)=>({id,action,patch,expected_updated_at});
+ const apply=async(kind,changes,who=owner)=>(await db.query('select public.apply_task_csv($1,$2,$3::jsonb) v',[who,kind,JSON.stringify(changes)])).rows[0].v;
+ try{
+  await initializeFixture(db,owner,other);
+  await db.query("insert into activity_catalog(id,owner_id,title,category,locations,updated_at,rating_tiny,times_done) values($1,$3,'Wash dishes','cleaning',array['Kitchen'],$5,7,9),($2,$3,'Old chores','household',array[]::text[],$5,3,5),($4,$6,'Not yours','other',array[]::text[],$5,0,0)",[a,b,owner,foreign,stamp,other]);
+  await db.query("insert into tasks(id,owner_id,title,status,activity_id,updated_at,reward_coins,completed_at,completion_notes) values($1,$3,'Open','open',$4,$5,5,null,null),($2,$3,'Historical','completed',$4,$5,2,$5,'Original')",[t,h,owner,b,stamp]);
+  await db.query("insert into tasks(id,owner_id,title,status,updated_at,recurrence_rule,recurrence_series_id,due_at) values($1,$2,'Repeat','open',$3,'daily',$4,'2030-01-01T08:00:00Z')",[rec,owner,stamp,series]);
+  await db.query("insert into reward_ledger(task_id,owner_id,coins_delta,reason) values($1,$2,2,'task_completed')",[h,owner]);
+  await db.query('update activity_catalog set updated_at=$1 where owner_id=$2',[stamp,owner]);
+  const baseline=(await db.query("select jsonb_agg(to_jsonb(r) order by id) v from reward_ledger r")).rows[0].v;
+  const history=(await db.query("select to_jsonb(t) v from tasks t where id=$1",[h])).rows[0].v;
+  const activity=(await db.query("select jsonb_agg(to_jsonb(a) order by id) v from activity_log a")).rows[0].v;
+  await db.exec("set role authenticated");
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+  await assert.rejects(()=>apply('possibilities',[row(a,'update',{notes:'Nope'}),row(foreign,'update',{notes:'Foreign'})]),/changed or no longer available/);
+  assert.equal((await db.query('select notes from activity_catalog where id=$1',[a])).rows[0].notes,null);
+  await assert.rejects(()=>apply('possibilities',[row(a,'update',{rating_tiny:999})]),/Protected/);
+  await assert.rejects(()=>apply('tasks',[row(h,'delete')]),/changed or no longer available/);
+  await assert.rejects(()=>apply('tasks',[row(t,'update',{status:'completed'})]),/Protected/);
+  await assert.rejects(()=>apply('tasks',[row(t,'update',{title:'Pretend'})],other),/Account changed/);
+  assert.deepEqual(await apply('possibilities',[row(a,'update',{suggested_difficulty:'ugh',locations:['Williamsburg'],notes:'Edited'}),row(b,'delete'),row(newP,'add',{title:'New',category:'other',locations:[],work_compatible:true})]),{added:1,updated:1,removed:1});
+  const catalog=(await db.query('select suggested_difficulty,rating_tiny,times_done,notes from activity_catalog where id=$1',[a])).rows[0];
+  assert.deepEqual(catalog,{suggested_difficulty:'ugh',rating_tiny:7,times_done:9,notes:'Edited'});
+  assert.equal((await db.query('select active from activity_catalog where id=$1',[b])).rows[0].active,false);
+  await assert.rejects(()=>apply('possibilities',[row(a,'update',{notes:'Stale'})]),/changed or no longer available/);
+  assert.deepEqual(await apply('tasks',[row(t,'update',{difficulty:'tiny',reward_coins:2,task_location:'Williamsburg'}),row(rec,'delete'),row(newT,'add',{title:'New task',reward_coins:5,planned_on:'2030-01-01'})]),{added:1,updated:1,removed:1});
+  assert.equal((await db.query('select status from tasks where id=$1',[rec])).rows[0].status,'cancelled');
+  assert.equal((await db.query('select reward_coins from tasks where id=$1',[t])).rows[0].reward_coins,2);
+  const version=(await db.query('select updated_at::text as v from tasks where id=$1',[t])).rows[0].v;
+  assert.deepEqual(await apply('tasks',[row(t,'delete',{},version)]),{added:0,updated:0,removed:1});
+  await db.exec('reset role');
+  assert.deepEqual((await db.query("select jsonb_agg(to_jsonb(r) order by id) v from reward_ledger r")).rows[0].v,baseline);
+  assert.deepEqual((await db.query("select to_jsonb(t) v from tasks t where id=$1",[h])).rows[0].v,history);
+  assert.deepEqual((await db.query("select jsonb_agg(to_jsonb(a) order by id) v from activity_log a")).rows[0].v,activity);
+  assert.deepEqual((await db.query("select has_function_privilege('authenticated','public.apply_task_csv(uuid,text,jsonb)','execute') auth,has_function_privilege('anon','public.apply_task_csv(uuid,text,jsonb)','execute') anon,has_function_privilege('service_role','public.apply_task_csv(uuid,text,jsonb)','execute') service")).rows[0],{auth:true,anon:false,service:false});
+ } finally{await db.close()}
+});
