@@ -1,5 +1,5 @@
 import {ALPHABET,GRADES,LABELS,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,validSeed} from './cryptogram.js';
-import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270101-kaehints1';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270101-kaevariety1';
 const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 // Widths are measured from the actual tiles (including punctuation). Compact

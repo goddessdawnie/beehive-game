@@ -1065,7 +1065,7 @@ await page.locator('#kaedoku-undo').click();await page.locator('#kaedoku-undo').
 assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-size').selectOption('9');
 // Deterministically choose the hard band and check the visible grade.
-await page.evaluate(()=>{window.originalKaeRandom=Math.random;let i=0;Math.random=()=>i++===0?0.8:20261226/4294967296;});
+await page.evaluate(()=>{window.originalKaeRandom=Math.random;let i=0;Math.random=()=>i++===0?0.4:20261226/4294967296;});
 await page.locator('#kaedoku-new').click();
 await page.locator('#kaedoku-grid [data-cell="80"]').waitFor();await page.locator('#kaedoku-new:enabled').waitFor();
 await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
@@ -1141,30 +1141,53 @@ assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Re-solving 
 await page.locator('#kaedoku-reset').click();assert.equal(await page.locator('#kaedoku-grid [data-mark]:not([data-mark="0"])').count(),0);
 await page.locator('#kaedoku-undo').click();assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
 assert.equal(await page.evaluate(()=>window.kaedokuClaims.length),1,'Resetting a completed board cannot duplicate the award');
-// Resume a nearly exhausted saved deck. The last unseen board must be drawn
-// regardless of grade, then the next draw must open a new deck without an immediate repeat.
-const lastUnseen=await page.evaluate(async()=>{
+// Simulate a timed-out worker and a nearly exhausted saved deck. A fallback
+// must be a sufficiently different puzzle at the requested tier or above.
+const fallback=await page.evaluate(async()=>{
  const {puzzleBank,puzzleGrades}=await import('./js/kaedoku-puzzles.js');
+ const {hasBalancedTerritories,isFreshLayout}=await import('./js/kaedoku-generate.js');
  const key=Object.keys(localStorage).find(k=>k.startsWith('beehive.kaedoku.v1.')&&k.endsWith('.meta'));
  const meta=JSON.parse(localStorage.getItem(key)),s=JSON.parse(localStorage.getItem(key.slice(0,-5)));
- const {hasBalancedTerritories}=await import('./js/kaedoku-generate.js');
- const index=puzzleGrades[9].findIndex((g,i)=>g==='easy'&&i!==s.index&&hasBalancedTerritories(9,puzzleBank[9][i]));
- meta.seen[9]=puzzleBank[9].map((_,i)=>i).filter(i=>i!==index);
+ const current=s.generated.layout;
+ const index=puzzleGrades[9].findIndex((g,i)=>g==='hard'&&hasBalancedTerritories(9,puzzleBank[9][i])&&isFreshLayout(9,puzzleBank[9][i],[current]));
+ if(index<0)throw Error('No suitable fallback fixture');
+ meta.seen[9]=puzzleBank[9].map((_,i)=>i).filter(i=>i!==index);meta.recent[9]=[current];
  localStorage.setItem(key,JSON.stringify(meta));
  return {key,index,layout:puzzleBank[9][index],claimed:meta.claimed};
 });
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();
 await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
-// Simulate a browser where the Worker is unavailable so the saved deck is exercised.
-await page.evaluate(()=>{window.savedWorker=window.Worker;window.Worker=function(){throw Error('Worker unavailable');};});
+await page.evaluate(()=>{
+ window.savedWorker=window.Worker;window.originalKaeRandom=Math.random;Math.random=()=>.4;
+ window.Worker=class{postMessage(){this.timer=setTimeout(()=>this.onmessage({data:null}),1000)}terminate(){clearTimeout(this.timer)}};
+});
+await page.locator('#kaedoku-new').click();
+await page.locator('.kaedoku-search-dragon').waitFor({state:'visible'});
+assert.equal(await page.locator('.kaedoku-search-dragon').getAttribute('aria-hidden'),'true');
+assert.equal(await page.locator('#kaedoku-grid').getAttribute('aria-busy'),'true');
+assert.equal(await page.locator('.kaedoku-search-dragon').evaluate(el=>getComputedStyle(el).animationName),'kaedoku-inspector');
+await page.emulateMedia({reducedMotion:'reduce'});
+assert.equal(await page.locator('.kaedoku-search-dragon').evaluate(el=>getComputedStyle(el).animationName),'none');
+await page.emulateMedia({reducedMotion:'no-preference'});
+await page.locator('#kaedoku-new:enabled').waitFor();
+assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.region).join('')),fallback.layout);
+assert.equal(await page.locator('#kaedoku-difficulty').innerText(),'Difficulty: Hard');
+assert.equal(await page.locator('.kaedoku-search-dragon').count(),0);
+assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).claimed,fallback.key),fallback.claimed,'Fallback preserves achievement receipts');
+// Exhaust every safe Hard/Fiendish fallback with recent references. The
+// current puzzle must remain byte-identical, not be replaced by an Easy one.
+const retained=await page.evaluate(async key=>{
+ const {puzzleBank,puzzleGrades}=await import('./js/kaedoku-puzzles.js');
+ const {hasBalancedTerritories}=await import('./js/kaedoku-generate.js');
+ const meta=JSON.parse(localStorage.getItem(key));meta.recent[9]=puzzleBank[9].filter((b,i)=>['hard','fiendish'].includes(puzzleGrades[9][i])&&hasBalancedTerritories(9,b));
+ localStorage.setItem(key,JSON.stringify(meta));return localStorage.getItem(key.slice(0,-5));
+},fallback.key);
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
+await page.evaluate(()=>{window.savedWorker=window.Worker;window.originalKaeRandom=Math.random;Math.random=()=>.4;window.Worker=function(){throw Error('Worker unavailable');};});
 await page.locator('#kaedoku-new').click();await page.locator('#kaedoku-new:enabled').waitFor();
-assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>nodes.map(n=>n.dataset.region).join('')),lastUnseen.layout);
-await page.locator('#kaedoku-new').click();await page.locator('#kaedoku-new:enabled').waitFor();
-await page.evaluate(()=>{window.Worker=window.savedWorker;});
-const newDeck=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),lastUnseen.key);
-assert.equal(newDeck.seen[9].length,1);
-assert.notEqual(newDeck.seen[9][0],lastUnseen.index);
-assert.deepEqual(newDeck.claimed,lastUnseen.claimed,'New deck must preserve achievement receipts');
+assert.match(await page.locator('#kaedoku-generation').innerText(),/couldn’t find a fresh territory/);
+assert.equal(await page.evaluate(key=>localStorage.getItem(key.slice(0,-5)),fallback.key),retained);
+await page.evaluate(()=>{window.Worker=window.savedWorker;Math.random=window.originalKaeRandom;});
 
 
 await page.locator('#back-kaedoku').click();

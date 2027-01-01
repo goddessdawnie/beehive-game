@@ -1,9 +1,9 @@
 import {conflicts, isSolved, sizes,solve} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270101-kaehints1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaehints1';
-import {canonicalLayout,tierForDraw,validateGenerated,hasBalancedTerritories} from './kaedoku-generate.js';
-import {generateInWorker} from './kaedoku-draw.js';
+import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270101-kaevariety1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaevariety1';
+import {canonicalLayout,tierForDraw,validateGenerated,hasBalancedTerritories,isFreshLayout,selectFallback} from './kaedoku-generate.js?v=20270101-kaevariety1';
+import {generateInWorker} from './kaedoku-draw.js?v=20270101-kaevariety1';
 export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, taskLocation=()=> 'Anywhere', requestHelp=async()=>{throw Error('Assistance unavailable')}, claimReward=async()=>{throw Error('Reward service unavailable')}}){
   let owner=null, state=null, undo=[], gesture=null, preview=null, gate=null, gateBusy=false, gateEpoch=0;
   let previousConflicts=new Set();
@@ -70,34 +70,43 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   function setGenerating(active){
     generating=active;grid.inert=active;grid.setAttribute('aria-busy',String(active));
     for(const id of ['new','size','undo','reset','hint','try','keep','discard'])el('kaedoku-'+id).disabled=active;
-    if(active)el('kaedoku-generation').textContent='Generating a new puzzle…';
+    const status=el('kaedoku-generation');
+    if(active&&!status.classList.contains('kaedoku-searching')){
+      const dragon=document.createElement('span');dragon.className='kaedoku-search-dragon';dragon.setAttribute('aria-hidden','true');dragon.textContent='🐉';
+      status.replaceChildren(dragon,document.createTextNode(' Kae is inspecting the next territory…'));
+    }
+    status.classList.toggle('kaedoku-searching',active);
   }
   async function newPuzzle(n){
     if(!owner||generating||gate||!sizes.includes(n))return;
     finishGesture();
     const token=++generation,who=owner,tier=tierForDraw(random()),seed=Math.floor(random()*4294967296);
     setGenerating(true);
-    const recent=Array.isArray(meta.recent[n])?meta.recent[n]:[];
+    const remembered=Array.isArray(meta.recent[n])?meta.recent[n]:[];
+    const current=state?.n===n?layoutFor():null;
+    const recent=current?[...remembered.filter(x=>x!==current),current].slice(-20):remembered.slice(-20);
     const blocked=[...bankKeys(n),...(Array.isArray(meta.generatedSeen[n])?meta.generatedSeen[n]:[])];
     let result=null;
     try{result=await generate({n,tier,seed,recent,blocked});}catch{}
     if(owner!==who||token!==generation)return;
     const validated=result?.tier===tier&&hasBalancedTerritories(n,result.layout)?checkedGenerated(n,result.layout):null;
-    resetHint();
-    if(validated&&validated.tier===tier&&!blocked.includes(validated.id.slice(('g1:'+n+':').length))){
+    if(validated&&validated.tier===tier&&!blocked.includes(validated.id.slice(('g1:'+n+':').length))&&isFreshLayout(n,result.layout,recent)){
+      resetHint();
       state={n,generated:{layout:result.layout,id:validated.id,tier},marks:Array(n*n).fill(0)};
       el('kaedoku-generation').textContent='';
     }else{
       const seen=Array.isArray(meta.seen[n])?meta.seen[n]:[];
-      // Do not revive the giant-region layouts when the worker times out.
-      const all=puzzleGrades[n].flatMap((_,i)=>hasBalancedTerritories(n,puzzleBank[n][i])?[i]:[]);
-      const unseen=all.filter(i=>!seen.includes(i));
-      const pool=unseen.length?unseen:all.filter(i=>i!==seen.at(-1));
-      const same=pool.filter(i=>puzzleGrades[n][i]===tier);
-      const choices=same.length?same:pool,index=choices[Math.min(choices.length-1,Math.floor(random()*choices.length))];
-      if(!unseen.length)meta.seen[n]=[];
+      const index=selectFallback(n,tier,recent,seen,random);
+      if(index===null){
+        // No sufficiently different puzzle at this tier or above. Keep all
+        // progress, proofs, and undo; a new request can try another seed.
+        el('kaedoku-generation').textContent='Kae couldn’t find a fresh territory. Tap New puzzle to try again.';
+        setGenerating(false);if(state)paint();else {el('kaedoku-undo').disabled=true;el('kaedoku-reset').disabled=true;el('kaedoku-hint').disabled=true;el('kaedoku-try').disabled=true;}
+        return;
+      }
+      resetHint();
       state={n,index,marks:Array(n*n).fill(0)};
-      el('kaedoku-generation').textContent='Used a saved puzzle when fresh generation timed out or was unavailable.';
+      el('kaedoku-generation').textContent='Used a saved, different puzzle when fresh generation was unavailable.';
     }
     previousConflicts=new Set();rememberSeen();undo=[];save();setGenerating(false);paint();void drainRewards();
   }

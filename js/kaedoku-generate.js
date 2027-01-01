@@ -2,7 +2,15 @@ import {rngFromSeed,solve,sizes} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
 import {gradePuzzle} from './kaedoku-logic.js';
 const tiers=['easy','medium','hard','fiendish'];
-export const tierForDraw=r=>tiers[r<.4?0:r<.75?1:r<.95?2:3];
+// One tunable distribution for all board sizes. Integer cumulative thresholds
+// avoid float accumulation at the boundaries.
+export const difficultyWeights=Object.freeze({easy:5,medium:15,hard:45,fiendish:35});
+export function tierForDraw(r){
+ let cumulative=0;for(const tier of tiers){cumulative+=difficultyWeights[tier];if(r<cumulative/100)return tier;}return tiers.at(-1);
+}
+export const generationBudgetMs=9000;
+export const generationWatchdogMs=10000;
+const minBoundaryDistance={5:4,7:9,9:20};
 export function boardGeometry(n){
  const cells=Array.from({length:n*n},(_,i)=>i);
  const neighbors=cells.map(i=>[i-n,i+n,i%n?i-1:-1,i%n<n-1?i+1:-1].filter(j=>j>=0&&j<n*n));
@@ -11,6 +19,34 @@ export function boardGeometry(n){
  return {cells,neighbors,edges,maps};
 }
 function signature(a,edges,map){return edges.map(([i,j])=>a[map[i]]===a[map[j]]?'0':'1').join('');}
+function referenceSignatures(recent,edges,maps,N){
+ return recent.filter(s=>typeof s==='string'&&s.length===N).flatMap(s=>maps.map(m=>signature(s,edges,m)));
+}
+function distantFrom(sig,references,minDistance){
+ for(const v of references){let d=0;for(let i=0;i<sig.length&&d<minDistance;i++)d+=sig[i]!==v[i];if(d<minDistance)return false;}return true;
+}
+export function isFreshLayout(n,layout,recent){
+ const {cells,edges,maps}=boardGeometry(n);
+ return distantFrom(signature(layout,edges,cells),referenceSignatures(recent,edges,maps,n*n),minBoundaryDistance[n]);
+}
+// Emergency bank only, never a lower tier. Prefer unseen safe layouts; then
+// allow older, sufficiently different saved layouts. Returning null means
+// retain the current puzzle instead of running the same one again.
+export function selectFallback(n,tier,recent,seen,random=Math.random){
+ const {cells,edges,maps}=boardGeometry(n),references=referenceSignatures(recent,edges,maps,n*n);
+ const desired=tiers.indexOf(tier),known=new Set(seen);
+ const safe=puzzleBank[n].flatMap((layout,index)=>{
+  const level=tiers.indexOf(puzzleGrades[n][index]);
+  return level>=desired&&hasBalancedTerritories(n,layout)&&distantFrom(signature(layout,edges,cells),references,minBoundaryDistance[n])?[{index,level}]:[];
+ });
+ for(const unseenOnly of [true,false]){
+  for(let level=desired;level<tiers.length;level++){
+   const candidates=safe.filter(x=>x.level===level&&(!unseenOnly||!known.has(x.index)));
+   if(candidates.length)return candidates[Math.min(candidates.length-1,Math.floor(random()*candidates.length))].index;
+  }
+ }
+ return null;
+}
 export function canonicalLayout(n,layout){
  const {cells,maps}=boardGeometry(n);
  return maps.map(m=>{const ids=new Map();return cells.map(i=>{const c=layout[m[i]];if(!ids.has(c))ids.set(c,ids.size);return ids.get(c);}).join('');}).sort()[0];
@@ -28,14 +64,14 @@ export function hasBalancedTerritories(n,layout){
 }
 export function createPuzzleSearch(n,tier,seed,recent=[],blocked=[]){
  if(!sizes.includes(n)||!tiers.includes(tier))throw Error('Invalid generation parameters');
- const rand=rngFromSeed(seed),{cells,neighbors,edges,maps}=boardGeometry(n),N=n*n,cap=Math.min(3*n,Math.floor(N*.58)),minDistance={5:4,7:9,9:20}[n];
- const desired=tiers.indexOf(tier),prior=recent.filter(s=>typeof s==='string'&&s.length===N).map(s=>maps.map(m=>signature(s,edges,m)));
+ const rand=rngFromSeed(seed),{cells,neighbors,edges,maps}=boardGeometry(n),N=n*n,cap=Math.min(3*n,Math.floor(N*.58)),minDistance=minBoundaryDistance[n];
+ const desired=tiers.indexOf(tier),prior=referenceSignatures(recent,edges,maps,N);
  const forbidden=new Set(blocked),parents=[];let attempts=0;
  // Seed a secondary evolutionary search with well-distributed legacy shapes.
  // They are not outputs: we still require a fresh canonical key, unique
  // solution, actual difficulty, and meaningful boundary distance.
  const templates=puzzleBank[n].flatMap((layout,i)=>hasBalancedTerritories(n,layout)?[{layout,level:tiers.indexOf(puzzleGrades[n][i])}]:[]);
- const templateEdges=templates.map(({layout})=>maps.map(m=>signature(layout,edges,m)));
+ const references=[...prior,...referenceSignatures(templates.map(x=>x.layout),edges,maps,N)];
  const pick=a=>a[Math.floor(rand()*a.length)];
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  function placement(){let cols=[];function visit(used){if(cols.length===n)return true;for(let c of shuffle(Array.from({length:n},(_,i)=>i))){if((used&(1<<c))||(cols.length&&Math.abs(c-cols.at(-1))<=1))continue;cols.push(c);if(visit(used|(1<<c)))return true;cols.pop();}return false;}visit(0);return cols.map((c,r)=>r*n+c);}
@@ -72,7 +108,7 @@ export function createPuzzleSearch(n,tier,seed,recent=[],blocked=[]){
   for(let k=0;k<moves;k++){const i=pick(cells),old=a[i],r=pick(neighbors[i].map(j=>a[j]).filter(v=>v!==old));if(r===undefined||a.filter(v=>v===r).length>=cap)continue;a[i]=r;if(!connected(a,old))a[i]=old;}
   return a;
  }
- function distant(a){const s=signature(a,edges,cells);for(let list of [...prior,...templateEdges])for(let v of list){let d=0;for(let i=0;i<s.length&&d<minDistance;i++)d+=s[i]!==v[i];if(d<minDistance)return false;}return true;}
+ function distant(a){return distantFrom(signature(a,edges,cells),references,minDistance);}
  function step(){
   attempts++;
   if(attempts===256){

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {solve} from '../js/kaedoku.js';
 import {puzzleBank,puzzleGrades} from '../js/kaedoku-puzzles.js';
-import {canonicalLayout,createPuzzleSearch,validateGenerated,tierForDraw,hasBalancedTerritories,boardGeometry} from '../js/kaedoku-generate.js';
+import {canonicalLayout,createPuzzleSearch,validateGenerated,tierForDraw,hasBalancedTerritories,boardGeometry,selectFallback,isFreshLayout,difficultyWeights,generationBudgetMs,generationWatchdogMs} from '../js/kaedoku-generate.js';
 
 function draw(n,tier,seed,recent=[],blocked=[]){
  const search=createPuzzleSearch(n,tier,seed,recent,blocked);
@@ -27,7 +27,7 @@ test('generated puzzles are deterministic, unique, connected, graded, balanced, 
    assert.equal(canonicalLayout(n,b.layout),canonicalLayout(n,reflected));
   }
  }
- assert.deepEqual([0,.40,.75,.95].map(tierForDraw),['easy','medium','hard','fiendish']);
+ assert.deepEqual([0,.05,.20,.65].map(tierForDraw),['easy','medium','hard','fiendish']);
  assert.equal(validateGenerated(9,'0'.repeat(81),Array.from({length:9},(_,i)=>i)),null);
 });
 
@@ -58,5 +58,32 @@ test('consecutive 9x9 draws are balanced and meaningfully different even under s
    assert.ok(sig.reduce((d,x,j)=>d+(x!==prev[j]),0)>=20);
   }
   const key=canonicalLayout(n,b.layout);assert.ok(!blocked.includes(key));blocked.push(key);recent.push(b.layout);
+ }
+});
+
+test('new difficulty distribution is exactly 5/15/45/35, with a bounded ten-second search',()=>{
+ const counts={};for(let i=0;i<10000;i++){const t=tierForDraw((i+.5)/10000);counts[t]=(counts[t]??0)+1;}
+ assert.deepEqual(counts,{easy:500,medium:1500,hard:4500,fiendish:3500});
+ assert.equal(Object.values(difficultyWeights).reduce((a,b)=>a+b,0),100);
+ assert.equal(generationWatchdogMs,10000);assert.ok(generationBudgetMs<generationWatchdogMs);
+});
+test('fallback is diverse under rotation/reflection/relabeling; never downgrades or repeats recent boards',()=>{
+ for(const n of [5,7,9]){
+  const all=puzzleBank[n],grades=puzzleGrades[n];
+  const candidates=all.flatMap((b,i)=>grades[i]==='fiendish'&&hasBalancedTerritories(n,b)?[i]:[]);
+  const first=selectFallback(n,'fiendish',[],[],()=>0);
+  assert.ok(candidates.includes(first));
+  const reflected=all[first].match(new RegExp('.{'+n+'}','g')).map(s=>[...s].reverse().join('')).join('');
+  assert.equal(isFreshLayout(n,all[first],[reflected]),false);
+  const second=selectFallback(n,'fiendish',[reflected],[first],()=>0);
+  if(second!==null){assert.notEqual(second,first);assert.ok(candidates.includes(second));assert.ok(isFreshLayout(n,all[second],[reflected]));}
+  assert.equal(selectFallback(n,'fiendish',candidates.map(i=>all[i]),candidates,()=>0),null);
+  // The same tier is preferred to unseen harder cards, and no easier card
+  // can take the place of an exhausted, too-similar hard/fiendish pool.
+  const hard=selectFallback(n,'hard',[],[],()=>0);
+  assert.equal(grades[hard],'hard');
+  const prior=all.filter((b,i)=>['hard','fiendish'].includes(grades[i])&&hasBalancedTerritories(n,b));
+  assert.equal(selectFallback(n,'hard',prior,[],()=>0),null);
+  assert.equal(selectFallback(n,'hard',[],all.map((_,i)=>i),()=>0),hard);
  }
 });
