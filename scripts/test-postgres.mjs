@@ -466,6 +466,23 @@ try{
  assert.equal((await observer.query('select count(*)::int n from reward_ledger where task_id=$1',[recurring.id])).rows[0].n,1);
  assert.equal((await observer.query('select count(*)::int n from tasks where recurrence_series_id=$1',[recurring.recurrence_series_id])).rows[0].n,2);
  console.log('PASS browser/Bee completion race');
+ // CSV import must reject a stale batch atomically after the competing
+ // normal edit commits. The earlier add in the batch must be rolled back.
+ const csvTask=(await command(a,'task.create',{title:'Spreadsheet concurrent edit',difficulty:'tiny'})).result;
+ const earlierId='00000000-0000-4000-8000-000000000001';
+ const csvPayload=[
+  {id:earlierId,action:'add',expected_updated_at:null,patch:{title:'Should roll back',reward_coins:2}},
+  {id:csvTask.id,action:'update',expected_updated_at:csvTask.updated_at,patch:{title:'Stale spreadsheet'}}
+ ];
+ await a.query('begin');
+ await command(a,'task.edit',{id:csvTask.id,expected_updated_at:csvTask.updated_at,patch:{title:'Fresh edit'}});
+ await b.query('begin');await b.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);await b.query('set local role authenticated');
+ const csvReject=assert.rejects(b.query('select public.apply_task_csv($1,$2,$3::jsonb)',[owner,'tasks',JSON.stringify(csvPayload)]),/changed or no longer available/);
+ await blocked(observer,b,a);await a.query('commit');await csvReject;await b.query('rollback');
+ assert.equal((await observer.query('select count(*)::int n from tasks where id=$1',[earlierId])).rows[0].n,0);
+ assert.equal((await observer.query('select title from tasks where id=$1',[csvTask.id])).rows[0].title,'Fresh edit');
+ console.log('PASS concurrent spreadsheet batch rejects stale edit and rolls back additions');
+
 
  // A worker skips a cancellation's row lock and cannot claim after commit.
  const timer=(await command(a,'timer.create',{seconds:600,label:'Cancel race'})).result;

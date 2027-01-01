@@ -787,6 +787,10 @@
   ],
   "functions": [
     {
+      "proname": "stop_recurring_series",
+      "definition": "CREATE OR REPLACE FUNCTION public.stop_recurring_series(p_task_id uuid)\n RETURNS integer\n LANGUAGE plpgsql\n SET search_path TO 'public', 'pg_temp'\nAS $function$\nDECLARE series uuid; affected integer;\nBEGIN\n IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;\n SELECT recurrence_series_id INTO series FROM public.tasks\n WHERE id=p_task_id AND owner_id=auth.uid() AND recurrence_rule IS NOT NULL;\n IF series IS NULL THEN RAISE EXCEPTION 'Recurring task not found'; END IF;\n UPDATE public.tasks SET status='cancelled',completed_at=NULL,updated_at=now()\n WHERE owner_id=auth.uid() AND recurrence_series_id=series AND status='open';\n GET DIAGNOSTICS affected=ROW_COUNT;\n RETURN affected;\nEND;$function$\n"
+    },
+    {
       "proname": "beehive_claim_due_timers",
       "definition": "CREATE OR REPLACE FUNCTION public.beehive_claim_due_timers(p_limit integer DEFAULT 20)\n RETURNS SETOF beehive_timers\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\n with picked as (\n  select id from public.beehive_timers\n  where attempts < 5 and (\n    (status='pending' and due_at<=now() and coalesce(retry_after,now())<=now())\n    or (status='sending' and lease_until<now())\n  )\n  order by due_at asc\n  limit least(greatest(coalesce(p_limit,20),1),40)\n  for update skip locked\n )\n update public.beehive_timers t\n set status='sending',attempts=t.attempts+1,lease_until=now()+interval '2 minutes',retry_after=null,updated_at=now()\n from picked\n where t.id=picked.id\n returning t.*;\n$function$\n"
     },

@@ -61,6 +61,12 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
  }},auth:{getUser:async()=>({data:{user:window.authUser}}),getSession:async()=>({data:{session:{access_token:'test-browser-token'}}}),signOut:async()=>{window.authUser=null;return {error:null};},signInWithPassword:async()=>{window.authUser=user;return {data:{user},error:null};},onAuthStateChange:()=>{}},rpc:async(name,args)=>{window.rpcCalls.push(name);
+ if(name==='apply_task_csv'){
+ const rows=args.p_kind==='possibilities'?window.catalogRows:window.taskRows,counts={added:0,updated:0,removed:0};
+ window.csvBatches??=[];window.csvBatches.push(args);
+ for(const c of args.p_changes){const row=rows.find(r=>r.id===c.id);if(c.action==='add'){rows.push({id:c.id,owner_id:args.p_owner,active:true,updated_at:new Date().toISOString(),...c.patch});counts.added++;}else if(c.action==='update'){Object.assign(row,c.patch,{updated_at:new Date().toISOString()});counts.updated++;}else{row.active=false;counts.removed++;}}
+ return {data:counts,error:null};
+ }
  if(name==='nonogram'&&['task','buy','reroll'].includes(args.p_action)||name==='gem_vault'&&['task1','task2','buy','buy2','reroll'].includes(args.p_action))
   window.exchangeMutations.push({game:name,action:args.p_action,slot:args.p_offer_slot??null});
  if(name==='pixel_paint'){
@@ -238,7 +244,7 @@ if(table==='activity_catalog'){
    if(!patch){
     const rows=structuredClone(window.catalogRows.filter(x=>filters.every(([k,v])=>x[k]===v)));
     if(window.holdCatalogRead)await new Promise(r=>window.releaseCatalogRead=r);
-    return resolve({data:single?rows[0]:rows,error:null});
+    return resolve({data:single?rows[0]:rows,error:null,count:rows.length});
    }
    window.catalogWrites.push({patch,filters});
    if(window.holdCatalogWrite===filters.find(([k])=>k==='id')?.[1])await new Promise(r=>window.releaseCatalogWrite=r);
@@ -2240,6 +2246,37 @@ const finished=page.locator('#tasks .task').filter({hasText:'Open task'});
 await finished.getByText('Completion notes: Save this completion note',{exact:true}).waitFor();
 await finished.getByRole('button',{name:'Edit notes'}).click();
 assert.deepEqual(await finished.locator('form').getByRole('button').allTextContents(),['Cancel','Save notes']);
+// An actual CSV file roundtrip in the user's default dark theme. No write
+// occurs during export or preview, and explicit deletion archives only.
+await page.evaluate(()=>{window.catalogRows=[
+ {id:'00000000-0000-4000-8000-000000000001',owner_id:window.authUser.id,title:'CSV dishes',category:'cleaning',property:'Both',locations:['Kitchen'],active:true,suggested_difficulty:'tiny',updated_at:'2026-12-30T00:00:00Z',notes:'quoted, notes',times_done:4,work_compatible:false},
+ {id:'00000000-0000-4000-8000-000000000002',owner_id:window.authUser.id,title:'CSV stairs',category:'cleaning',property:'Florence',locations:[],active:true,updated_at:'2026-12-30T00:00:00Z',work_compatible:false},
+ {id:'00000000-0000-4000-8000-000000000003',owner_id:window.authUser.id,title:'CSV omitted',category:'other',locations:[],active:true,updated_at:'2026-12-30T00:00:00Z'}
+];window.csvBatches=[];});
+await page.locator('#csv-tools summary').click();
+const downloadPromise=page.waitForEvent('download');
+await page.locator('#csv-download').click();
+const download=await downloadPromise;
+const downloaded=fs.readFileSync(await download.path(),'utf8');
+const {parseCsv}=await import('../js/task-csv.js');
+const csvRows=parseCsv(downloaded),csvHead=csvRows[0];
+assert.equal(csvRows.length,4);
+csvRows[1][csvHead.indexOf('Size')]='medium';csvRows[1][csvHead.indexOf('Property')]='Williamsburg';
+csvRows[2][0]='DELETE';csvRows.pop();
+const newCsv=Array(csvHead.length).fill('');newCsv[csvHead.indexOf('Title')]='New CSV chore';newCsv[csvHead.indexOf('Category')]='household';csvRows.push(newCsv);
+const csvEdited=csvRows.map(row=>row.map(cell=>'"'+cell.replaceAll('"','""')+'"').join(',')).join('\r\n');
+await page.locator('#csv-file').setInputFiles({name:'edited.csv',mimeType:'text/csv',buffer:Buffer.from(csvEdited)});
+await page.locator('#csv-preview').click();
+await page.waitForFunction(()=>document.querySelector('#csv-status').textContent.includes('1 add · 1 update · 1 remove'));
+assert.equal(await page.evaluate(()=>window.csvBatches.length),0);
+assert.equal(await page.locator('#csv-apply').isEnabled(),true);
+assert.equal(await page.locator('#csv-changes .task').count(),3);
+await page.locator('#csv-apply').click();
+await page.waitForFunction(()=>document.querySelector('#csv-status').textContent.startsWith('Applied 1 additions'));
+const csvResult=await page.evaluate(()=>({writes:window.csvBatches.length,rows:window.catalogRows}));
+assert.equal(csvResult.writes,1);assert.equal(csvResult.rows[0].suggested_difficulty,'medium');assert.equal(csvResult.rows[0].times_done,4);assert.equal(csvResult.rows[1].active,false);assert.equal(csvResult.rows[2].active,true);assert.equal(csvResult.rows[3].title,'New CSV chore');
+assert.equal(await page.locator('#csv-apply').isEnabled(),false);
+assert.deepEqual(errors,[]);
 console.log('PASS mocked browser viewport '+viewport.width+'x'+viewport.height+': disable/enable, active panel, refresh error, timer cancellation race, completed ordering/undo/recompletion, Kae reply copy and multiline composer, no JS errors');await ctx.close();
 }
 await browser.close();server.close();

@@ -8,6 +8,7 @@ This is a small static GitHub Pages application, not a framework project. Keep t
 | --- | --- |
 | Browser shell, timers, room and top-level controllers | `index.html` (large inline JS; extraction is incremental) |
 | Three Things generation, reaction and task-action UI | `js/three-things-ui.js` (native browser controller; authenticated client injected) |
+| Task/Possibility spreadsheet utility | `js/task-csv.js` shared codec and preview, `js/task-csv-ui.js` controller, authenticated atomic `apply_task_csv`; explicit DELETE means cancel/archive, stable versions protect changes, history is export-only |
 | Task tab membership, counts, search/context filters, and ordering | `js/task-selection.js` (pure native module); `index.html` retains DOM rendering |
 | Auth-safe task/estate refresh and complete browser task history | `js/task-refresh.js` coordinates scoped/full requests and owns one projected 18-field, exact-count keyset-paged task reader; both `index.html` paths reuse it. Complete local history/search survives beyond 1,000 records. Reward/catalog/explicit refreshes remain full |
 | Sleep history browser UI | `js/sleep-ui.js` (native module, injected authenticated RPC and DOM access); tab activation remains in `index.html` |
