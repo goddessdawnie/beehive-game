@@ -1,12 +1,30 @@
 import {rngFromSeed,solve,sizes} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {gradePuzzle} from './kaedoku-logic.js';
-const tiers=['easy','medium','hard','fiendish'];
-// One tunable distribution for all board sizes. Integer cumulative thresholds
-// avoid float accumulation at the boundaries.
-export const difficultyWeights=Object.freeze({easy:5,medium:15,hard:45,fiendish:35});
-export function tierForDraw(r){
- let cumulative=0;for(const tier of tiers){cumulative+=difficultyWeights[tier];if(r<cumulative/100)return tier;}return tiers.at(-1);
+import {gradePuzzle,challengeProfile} from './kaedoku-logic.js?v=20270101-kaedeep1';
+import {deepSeeds} from './kaedoku-deep-seeds.js';
+const tiers=['easy','medium','hard','fiendish','nefarious','diabolical'];
+// The smaller boards retain their existing distribution. 9×9 is Dawn's
+// preferred size; the 35% Fiendish allocation is split into three levels.
+export const difficultyWeights=Object.freeze({easy:5,medium:15,hard:45,fiendish:15,nefarious:15,diabolical:5});
+const smallWeights=Object.freeze({easy:5,medium:15,hard:45,fiendish:35});
+export const relaxingWeights=Object.freeze({easy:60,medium:35,hard:5});
+export function tierForDraw(r,n=9,mode='normal'){
+ const weights=mode==='relaxing'?relaxingWeights:n===9?difficultyWeights:smallWeights;
+ let cumulative=0;for(const [tier,weight] of Object.entries(weights)){cumulative+=weight;if(r<cumulative/100)return tier;}return Object.keys(weights).at(-1);
+}
+// Do not alter server-side reward grading, stable puzzle identifiers, or old
+// saves: the two higher display tiers both belong to the original Fiendish.
+export const rewardTier=tier=>['nefarious','diabolical'].includes(tier)?'fiendish':tier;
+export function tierFromProfile(p){
+ if(p.searchStalls>0)return null; // no opaque solver-only teaching proof
+ if(p.longestProof>=4&&p.conditionalSteps>=10)return 'diabolical';
+ if(p.longestProof>=3||p.longestProof>=2&&p.conditionalSteps>=6)return 'nefarious';
+ return 'fiendish';
+}
+export function classifyChallenge(n,layout,baseTier){
+ if(n!==9||baseTier!=='fiendish')return baseTier;
+ const key=canonicalLayout(n,layout);
+ return tierFromProfile(challengeProfile(n,[...key].map(Number)));
 }
 export const generationBudgetMs=9000;
 export const generationWatchdogMs=10000;
@@ -29,18 +47,20 @@ export function isFreshLayout(n,layout,recent){
  const {cells,edges,maps}=boardGeometry(n);
  return distantFrom(signature(layout,edges,cells),referenceSignatures(recent,edges,maps,n*n),minBoundaryDistance[n]);
 }
-// Emergency bank only, never a lower tier. Prefer unseen safe layouts; then
+// Emergency bank only: never easier in Normal, never harder in Relaxing.
+// Prefer unseen safe layouts; then
 // allow older, sufficiently different saved layouts. Returning null means
 // retain the current puzzle instead of running the same one again.
-export function selectFallback(n,tier,recent,seen,random=Math.random){
+export function selectFallback(n,tier,recent,seen,random=Math.random,mode='normal'){
  const {cells,edges,maps}=boardGeometry(n),references=referenceSignatures(recent,edges,maps,n*n);
  const desired=tiers.indexOf(tier),known=new Set(seen);
+ if(desired>3)return null;
  const safe=puzzleBank[n].flatMap((layout,index)=>{
   const level=tiers.indexOf(puzzleGrades[n][index]);
-  return level>=desired&&hasBalancedTerritories(n,layout)&&distantFrom(signature(layout,edges,cells),references,minBoundaryDistance[n])?[{index,level}]:[];
+  return (mode==='relaxing'?level<=desired:level>=desired)&&hasBalancedTerritories(n,layout)&&distantFrom(signature(layout,edges,cells),references,minBoundaryDistance[n])?[{index,level}]:[];
  });
  for(const unseenOnly of [true,false]){
-  for(let level=desired;level<tiers.length;level++){
+  for(let level=desired;mode==='relaxing'?level>=0:level<tiers.length;level+=mode==='relaxing'?-1:1){
    const candidates=safe.filter(x=>x.level===level&&(!unseenOnly||!known.has(x.index)));
    if(candidates.length)return candidates[Math.min(candidates.length-1,Math.floor(random()*candidates.length))].index;
   }
@@ -63,7 +83,8 @@ export function hasBalancedTerritories(n,layout){
   &&counts.filter(c=>c===1).length<=2&&counts.filter(c=>c<=2).length<=Math.floor(n/2);
 }
 export function createPuzzleSearch(n,tier,seed,recent=[],blocked=[]){
- if(!sizes.includes(n)||!tiers.includes(tier))throw Error('Invalid generation parameters');
+ if(!sizes.includes(n)||!tiers.includes(tier)||n!==9&&tiers.indexOf(tier)>3)throw Error('Invalid generation parameters');
+ if(n===9&&tiers.indexOf(tier)>3)return createDeepSearch(tier,seed,recent,blocked);
  const rand=rngFromSeed(seed),{cells,neighbors,edges,maps}=boardGeometry(n),N=n*n,cap=Math.min(3*n,Math.floor(N*.58)),minDistance=minBoundaryDistance[n];
  const desired=tiers.indexOf(tier),prior=referenceSignatures(recent,edges,maps,N);
  const forbidden=new Set(blocked),parents=[];let attempts=0;
@@ -129,6 +150,45 @@ export function createPuzzleSearch(n,tier,seed,recent=[],blocked=[]){
   if(g.tier!==tier||!distant(a))return null;
   const layout=a.join(''),canonical=canonicalLayout(n,layout);
   if(forbidden.has(canonical)||gradePuzzle(n,[...canonical].map(Number)).tier!==tier)return null;
+  if(n===9&&tier==='fiendish'&&classifyChallenge(n,layout,tier)!==tier)return null;
+  return {n,layout,tier,attempts};
+ }
+ return {step,get attempts(){return attempts;}};
+}
+// Difficult seeds are starting points, not a finite play deck. Mutate connected
+// boundaries, check actual uniqueness and measured difficulty, and apply the
+// same canonical and recent-distance guards as ordinary generation.
+function createDeepSearch(tier,seed,recent,blocked){
+ const n=9,rand=rngFromSeed(seed),{cells,neighbors,edges,maps}=boardGeometry(n);
+ const templates=puzzleBank[n].filter(b=>hasBalancedTerritories(n,b));
+ const refs=[...referenceSignatures(recent,edges,maps,n*n),...referenceSignatures(templates,edges,maps,n*n)];
+ const forbidden=new Set([...blocked,...deepSeeds.map(x=>x.layout)]),tried=new Set();
+ const roots=deepSeeds.filter(x=>x.tier===tier).map(x=>[...x.layout].map(Number));
+ const parents=roots.slice();let attempts=0;
+ // More distant lineages are likelier to remain fresh after a small mutation.
+ // This avoids wasting the phone's time on a family used two puzzles ago.
+ const far=roots.filter(a=>distantFrom(signature(a,edges,cells),refs,minBoundaryDistance[n]+8));
+ const fresh=roots.filter(a=>distantFrom(signature(a,edges,cells),refs,minBoundaryDistance[n]));
+ const preferred=far.length?far:fresh.length?fresh:roots;
+ const pick=a=>a[Math.floor(rand()*a.length)];
+ function connected(a,r){const start=a.indexOf(r);if(start<0)return false;const seen=new Set([start]),q=[start];for(const i of q)for(const j of neighbors[i])if(a[j]===r&&!seen.has(j)){seen.add(j);q.push(j);}return q.length===a.filter(v=>v===r).length;}
+ function step(){
+  attempts++;
+  const a=pick(rand()<.8?preferred:parents).slice();
+  const moves=1+Math.floor(rand()*(fresh.length?6:12));
+  for(let k=0;k<moves;k++){
+   const i=pick(cells),old=a[i],r=pick(neighbors[i].map(j=>a[j]).filter(v=>v!==old));
+   if(r===undefined||a.filter(v=>v===r).length>=27)continue;
+   a[i]=r;if(!connected(a,old))a[i]=old;
+  }
+  if(!hasBalancedTerritories(n,a)||solve(n,a).length!==1)return null;
+  const layout=canonicalLayout(n,a);
+  if(forbidden.has(layout)||tried.has(layout))return null;
+  tried.add(layout);
+  const ca=[...layout].map(Number),base=gradePuzzle(n,ca).tier;
+  if(base!=='fiendish'||classifyChallenge(n,layout,base)!==tier)return null;
+  if(parents.length<roots.length+30)parents.push(ca);else parents[roots.length+Math.floor(rand()*30)]=ca;
+  if(!distantFrom(signature(layout,edges,cells),refs,minBoundaryDistance[n]))return null;
   return {n,layout,tier,attempts};
  }
  return {step,get attempts(){return attempts;}};
