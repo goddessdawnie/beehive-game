@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const ui=readFileSync(new URL('../js/three-things-ui.js',import.meta.url),'utf8');
-const generator=readFileSync(new URL('../supabase/functions/three-things/index.ts',import.meta.url),'utf8');
+const generator=readFileSync(new URL('../supabase/functions/three-things/index.ts',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../supabase/functions/_shared/task-pull.js',import.meta.url),'utf8');
 const migration=readFileSync(new URL('../supabase/migrations/20261116140100_three_things_feedback_note.sql',import.meta.url),'utf8');
 
 test('icon feedback remains a standalone one-tap database write',()=>{

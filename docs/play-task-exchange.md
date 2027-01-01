@@ -37,7 +37,7 @@ message, task actions, creative generation and bonus remain unchanged.
   completion, honors already-completed-since-offer work, and uniquely records the
   completed task ID across all boost games. Undoing the normal task does not undo
   the game entitlement. Stale offers do not reroll. Retention keeps redeemed task
-  links. No generative model needed.
+  links. Existing-mode choices need no generative model. The mixed mode adds generated choices before display; see [shared task pull](task-pull.md).
 - A future game may use the common `bee.play_task_candidates(owner, location,
   policy)` pool independently of exchanges. Existing policies are `boost`
   (Tiny/Medium, actionable due/planned date, chosen property, rated active

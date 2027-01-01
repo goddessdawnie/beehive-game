@@ -5,7 +5,7 @@
 <script>/* Apply the saved theme before first paint. */
 try{if(localStorage.getItem('beehive-theme')==='dark')document.documentElement.dataset.theme='dark';}catch(_error){}
 </script>
-<link rel="stylesheet" href="./css/beehive.css?v=20261231-wordle-auto1"></head>
+<link rel="stylesheet" href="./css/beehive.css?v=20270101-taskpull1"></head>
 <body><header><h1><button id="hive-settings" type="button" class="hive-logo" aria-label="Open Beehive settings" aria-expanded="false" aria-controls="maintenance-menu" title="Beehive settings">🐝</button> Beehive</h1><button id="signout" class="hidden">Sign out</button></header>
 <section id="maintenance-menu" class="maintenance-menu hidden" aria-label="Beehive settings"><h2>Settings</h2><label for="theme-choice">Appearance</label> <select id="theme-choice" aria-label="Appearance"><option value="light">Light</option><option value="dark">Dark</option></select><p class="muted">The room artwork stays unchanged.</p><button id="open-layout" type="button">Adjust room layout</button></section>
 
@@ -125,17 +125,18 @@ try{if(localStorage.getItem('beehive-theme')==='dark')document.documentElement.d
 <form id="chat" class="chat-input"><textarea id="chattext" rows="3" maxlength="4000" placeholder="Address Kae" aria-label="Message to Kae" aria-describedby="chat-hint" required></textarea><button type="submit">Send</button></form><p id="chat-hint" class="muted">Enter for a new line · Send to submit · Ctrl+Enter on desktop</p><p id="chatfeedback" role="status" aria-live="polite" class="muted"></p></section></div><div id="panel-shop" role="tabpanel" aria-labelledby="tab-shop" class="hidden"><section id="treasury"><h2>🐉 The Dragon's Treasury</h2><p class="muted">Tributes for Kae. He can see his hoard, and his ambitions are considerably larger than his accommodations.</p><h3>Shop</h3><div id="shop-items">Loading treasures…</div><h3>Request a tribute</h3><p class="muted">If Kae demands something magnificent, ask the Bees to add it to the shop.</p><form id="reward-request"><input id="requested-item" maxlength="250" required minlength="2" placeholder="What does His Lordship demand?" style="width:min(100%,420px);box-sizing:border-box"><textarea id="request-details" maxlength="1500" placeholder="Details or Kae's exact words (optional)" style="display:block;width:100%;box-sizing:border-box;min-height:65px"></textarea><button type="submit">Send request to the Bees</button></form><p id="request-feedback" role="status" aria-live="polite"></p><h3>Requests</h3><div id="reward-requests" class="muted">No requests yet.</div></section></div><section id="panel-inventory" role="tabpanel" aria-labelledby="tab-inventory" class="hidden"><h2>Kae's hoard</h2><div id="kae-inventory" class="muted">No treasures yet.</div></section><div id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks"><section><h2>Your tasks</h2><details id="add-task-details"><summary style="cursor:pointer;font-weight:600;padding:10px 0">＋ Add a task</summary><form id="add"><input id="title" placeholder="Something to do" required><input id="due" type="datetime-local"><textarea id="instructions" placeholder="Instructions or context (optional)" aria-label="Task instructions"></textarea><label>Location <input id="task-location" maxlength="120" placeholder="Optional location" aria-label="Task location"></label><label>Category <input id="task-category" maxlength="120" placeholder="Optional category" aria-label="Task category"></label><label>Difficulty <select id="task-difficulty"><option value="">Unrated · 5 coins</option><option value="tiny">Tiny · 2 coins</option><option value="medium">Medium · 5 coins</option><option value="large">Large · 9 coins</option><option value="ugh">Ugh · 12 coins</option></select></label><label>Reward <input id="task-reward" type="number" min="0" max="999" value="5" aria-label="Reward coins"></label><label>Repeat <select id="repeat"><option value="">Never</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label><label id="repeat-interval-label" hidden>Every <input id="repeat-interval" type="number" min="1" max="999" value="2"> <select id="repeat-unit"><option value="days">days</option><option value="weeks">weeks</option></select></label><button>Add</button></form></details><p class="muted">Today includes overdue tasks until their next recurrence. Defer skips one occurrence without penalty; Cancel stops a recurring series.</p><button id="refresh">Refresh</button><details id="csv-tools"><summary style="cursor:pointer;font-weight:600;padding:10px 0">📄 Spreadsheet import / export</summary><p class="muted">Download a CSV, open in Excel or Sheets, edit, and save as UTF-8 CSV. Keep the column headings, ID and Version. New rows: leave both ID and Version blank. Type DELETE in Action to archive a Possibility or cancel a task (stops its series if recurring). Missing rows do nothing. Historical tasks are export-only.</p><label>List <select id="csv-kind"><option value="possibilities">Possibilities</option><option value="tasks">Open tasks (Today, Anytime, Future)</option><option value="all-tasks">All tasks (history read-only)</option></select></label><p><button type="button" id="csv-download">Download CSV</button></p><p class="muted">Sizes: tiny, medium, large, ugh or blank. Dates: YYYY-MM-DD for planned day; due date/time uses ISO with offset. Repeat: daily, weekly, monthly:15, every:2:days, or blank. For new tasks, a blank reward uses the selected size. Changed size uses its usual reward unless you also enter a different reward.</p><label>Edited CSV <input type="file" id="csv-file" accept=".csv,text/csv" style="display:block;max-width:100%;box-sizing:border-box"></label><p><button type="button" id="csv-preview">Preview changes</button> <button type="button" id="csv-apply" disabled>Apply changes</button></p><p id="csv-status" role="status" aria-live="polite"></p><div id="csv-changes" style="max-height:55vh;overflow:auto"></div></details><label style="display:block;margin:12px 0">Search tasks <input id="task-search" type="search" placeholder="Search titles and notes across task lists" style="width:100%;box-sizing:border-box" aria-label="Search tasks"></label><label>Location <input id="task-filter-location" placeholder="Any location" aria-label="Filter task location"></label><label>Category <input id="task-filter-category" placeholder="Any category" aria-label="Filter task category"></label><label>Sent by <select id="task-filter-origin" aria-label="Filter tasks by sender"><option value="">Anyone (all)</option><option value="user">Me</option><option value="bee">Bees</option><option value="kae">Kae (Three Things)</option><option value="unknown">Unknown / imported</option></select></label><div class="filters" role="group" aria-label="Filter tasks"><button type="button" data-filter="today" aria-pressed="true">Today</button><button type="button" data-filter="anytime" aria-pressed="false">Anytime</button><button type="button" data-filter="completed" aria-pressed="false">Completed</button><button type="button" data-filter="future" aria-pressed="false">Future</button><button type="button" data-filter="possibilities" aria-pressed="false">Possibilities</button></div><p id="taskcount" class="muted" aria-live="polite"></p><div id="tasks"></div><div id="possibilities" class="hidden"><p class="muted">Optional activities, not commitments. Select one to add it to Anytime.</p><details id="add-possibility-details"><summary style="cursor:pointer;font-weight:600;padding:10px 0">＋ Add a possibility</summary><form id="poss-create"><input id="poss-new-title" placeholder="Reusable activity" required maxlength="250"><select id="poss-new-property"><option value="">Property not assigned</option><option value="Florence">Florence</option><option value="Williamsburg">Williamsburg</option><option value="Both">Both</option></select><input id="poss-new-locations" placeholder="Rooms / places (comma-separated)"><select id="poss-new-category"><option value="cleaning">Cleaning</option><option value="household">Household</option><option value="life_admin">Life admin</option><option value="creative">Creative</option><option value="curiosity">Curiosity</option><option value="play">Play</option><option value="other">Other</option></select><label>Suggested difficulty <select id="poss-new-difficulty"><option value="">Unrated</option><option value="tiny">Tiny · 2 coins</option><option value="medium">Medium · 5 coins</option><option value="large">Large · 9 coins</option><option value="ugh">Ugh · 12 coins</option></select></label><label><input type="checkbox" id="poss-new-work"> Work-compatible</label><textarea id="poss-new-notes" placeholder="Notes (optional)"></textarea><button type="submit">Save possibility</button></form></details><label>Property <select id="poss-property"><option value="">All properties</option><option value="Florence">Florence</option><option value="Williamsburg">Williamsburg</option><option value="Both">Both</option><option value="Unassigned">Unassigned</option></select></label><label>Search <input id="poss-search" placeholder="Find an activity"></label><label>Location <select id="poss-location"><option value="">All locations</option></select></label><label>Historically rated size <select id="poss-size"><option value="">Any size</option><option value="tiny">Tiny</option><option value="medium">Medium</option><option value="large">Large</option><option value="ugh">Ugh</option></select></label><label><input id="poss-work" type="checkbox"> Work-compatible only</label><p id="poss-count" class="muted"></p><div id="poss-list"></div></div></section></div></main><p id="notice" role="status"></p>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script type="module">
-import {installedGames,enabledGames,renderGameRegistry} from './js/game-registry.js?v=20261231-wordle-auto1';
-import {createCryptogramUI} from './js/cryptogram-ui.js?v=20261231-wordle-auto1';
-import {createAcrosticUI} from './js/acrostic-ui.js?v=20261231-wordle-auto1';
+import {installedGames,enabledGames,renderGameRegistry} from './js/game-registry.js?v=20270101-taskpull1';
+import {createCryptogramUI} from './js/cryptogram-ui.js?v=20270101-taskpull1';
+import {createAcrosticUI} from './js/acrostic-ui.js?v=20270101-taskpull1';
 import {createKaedokuUI} from './js/kaedoku-ui.js';
-import {createGemVaultUI} from './js/gem-vault-ui.js?v=20261231-wordle-auto1';
-import {createPixelPaintUI} from './js/pixel-paint-ui.js?v=20261231-wordle-auto1';
-import {createNonogramUI} from './js/nonogram-ui.js?v=20261231-wordle-auto1';
+import {createGemVaultUI} from './js/gem-vault-ui.js?v=20270101-taskpull1';
+import {createPixelPaintUI} from './js/pixel-paint-ui.js?v=20270101-taskpull1';
+import {createNonogramUI} from './js/nonogram-ui.js?v=20270101-taskpull1';
 import {createPlayTaskLocation} from './js/play-task-location.js';
 import {createSleepUI} from './js/sleep-ui.js';
 import {selectTaskView} from './js/task-selection.js';
 import {createTaskRefresh,readTaskSnapshot} from './js/task-refresh.js';
+import {enrichTaskMenu} from './js/play-task-exchange.js?v=20270101-taskpull1';
 import {createTaskCsvUI} from './js/task-csv-ui.js?v=20270101-csv1';
 import {createKaeChatUI} from './js/kae-chat.js';
 import {createKaeAmbient} from './js/kae-ambient.js';
@@ -631,18 +632,21 @@ const kaedokuUI=createKaedokuUI({el,claimReward:async({owner,id,solution,layout,
  return data;
 }});
 const playTaskLocation=createPlayTaskLocation({select:el('play-task-location')});
+const requestTaskPull=async body=>{
+ const {data,error}=await db.functions.invoke('task-pull',{body});if(error)throw error;return data;
+};
 const vaultUI=createGemVaultUI({el,taskLocation:playTaskLocation.get,request:async({owner,action,id,moves,expectedCost,offerSlot,menuVersion,rerollRequest})=>{
  const {data:{user}}=await db.auth.getUser();
  if(user?.id!==owner)throw Error('Account changed');
  const {data,error}=await db.rpc('gem_vault',{p_action:action,p_level_id:id,p_moves:moves,...(menuVersion===undefined?expectedCost===undefined?{}:{p_expected_cost:expectedCost}:{p_expected_cost:expectedCost??null,p_offer_slot:offerSlot??null,p_menu_version:menuVersion,p_reroll_request:rerollRequest??null})});
  if(error)throw error;
  if(data?.awarded||data?.charged||data?.reroll_charged||action==='task1'||action==='task2')void load();
- return data;
+ return action==='reroll'?await enrichTaskMenu(data,'gem-vault',id,requestTaskPull):data;
 },requestDraw:async({owner,id,grade,location,attempt=null,moves=null})=>{
  const {data:{user}}=await db.auth.getUser();
  if(user?.id!==owner)throw Error('Account changed');
  const {data,error}=await db.rpc('gem_vault_draw_with_tasks',{p_id:id,p_grade:grade,p_attempt:attempt,p_moves:moves,p_location:location});
- if(error)throw error;return data;
+ if(error)throw error;return await enrichTaskMenu(data,'gem-vault',data?.id,requestTaskPull);
 }});
 const nonogramUI=createNonogramUI({el,taskLocation:playTaskLocation.get,requestRefill:async({owner,game})=>{
  const {data:{user}}=await db.auth.getUser();
@@ -655,7 +659,7 @@ const nonogramUI=createNonogramUI({el,taskLocation:playTaskLocation.get,requestR
  const {data,error}=await db.rpc('nonogram',{p_action:action,p_instance:instance,p_location:location,p_offer_slot:slot,p_expected_cost:cost,p_marks:marks,p_menu_version:menuVersion,p_reroll_id:rerollId});
  if(error)throw error;
  if(data?.awarded||data?.charged||data?.task_redeemed||data?.reroll_charged)void load();
- return data;
+ return data?.pending_id&&['prepare','reroll'].includes(action)?await enrichTaskMenu(data,'nonogram',data.pending_id,requestTaskPull):data;
 }});
 const pixelPaintUI=createPixelPaintUI({el,taskLocation:playTaskLocation.get,requestRefill:async({owner,game})=>{
  const {data:{user}}=await db.auth.getUser();
@@ -666,7 +670,7 @@ const pixelPaintUI=createPixelPaintUI({el,taskLocation:playTaskLocation.get,requ
  const {data,error}=await db.rpc('pixel_paint',{p_action:action,p_instance:instance,p_version:version,p_size:size,p_bucket:bucket,p_target:target,p_location:location,p_offer_slot:slot,p_expected_cost:cost,p_menu_version:menuVersion,p_reroll_id:rerollId});
  if(error)throw error;
  if(data?.awarded||data?.charged||data?.task_redeemed||data?.reroll_charged)void load();
- return data;
+ return data?.pending_id&&['prepare','reroll'].includes(action)?await enrichTaskMenu(data,'pixel-paint',data.pending_id,requestTaskPull):data;
 }});
 const requestCorrespondence=async({owner,...body})=>{
  const {data:{user}}=await db.auth.getUser();

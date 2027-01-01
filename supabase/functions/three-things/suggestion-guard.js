@@ -151,8 +151,8 @@ export function purposefulSuggestion(record){
  const title=String(record?.title||'');
  // Novel cryptogram quests should have a tangible practical benefit, not an
  // imaginative exercise about an object. Restrict category and action together.
- return ['cleaning','household','life_admin','movement'].includes(record?.category)
- && /\b(clean|wipe|wash|scrub|sort|put|clear|organize|organise|check|inspect|dust|tidy|fold|refill|replace|gather|pack|unpack|recycle|discard|file|label|water|stretch|walk|drink|eat|brush|charge|empty|sweep|mop|vacuum|take out|set aside|prepare|review|restock|rinse|dry|move)\b/i.test(title)
+ return ['cleaning','household','life_admin','movement','personal care','pet care','food'].includes(record?.category)
+ && /\b(clean|wipe|wash|scrub|sort|put|clear|organize|organise|check|inspect|dust|tidy|fold|refill|replace|gather|pack|unpack|recycle|discard|file|label|water|stretch|walk|drink|eat|brush|charge|empty|sweep|mop|vacuum|take out|set aside|prepare|review|restock|rinse|dry|move|feed|cook|chop|slice|peel|moisturize|comb)\b/i.test(title)
  && !/\b(imaginar\w*|pretend|fictional|compose|song|poem|ballad|decree|tribute|haiku|limerick|riddle|joke|roleplay)\b/i.test(title);
 }
 

@@ -42,10 +42,12 @@ test('topic key uses physical area, not blanket cleaning ban or generic movement
 test('client forwards replaced title and Edge Function blocks overused catalog and generated outputs',()=>{
  assert.ok(ui.includes('await generateThree(1,item.title);return;'));
  assert.ok(ui.includes('replaced_title:replacedTitle.slice(0,250)'));
- assert.ok(edge.includes('const cooledTopics=saturatedSuggestionTopics(history.data||[],now);'));
- assert.ok(edge.includes('const freshCatalog=available.filter('));
- assert.ok(edge.includes('catalogPoolForSituation(freshCatalog,situation,preferWorkPool)'));
- assert.ok(edge.includes('||findTopicFatigue(item,history.data||[],replacedTitle,accepted,now)'));
- assert.ok(edge.includes('const varietyNote=excludedTopics.size?'));
+ const shared=readFileSync(new URL('../supabase/functions/_shared/task-pull.js',import.meta.url),'utf8');
+ assert.ok(shared.includes('saturatedSuggestionTopics(history.data,now)'));
+ assert.ok(shared.includes('suggestionTopics(replacedTitle)'));
+ assert.ok(shared.includes('catalogPoolForSituation(available,situation'));
+ assert.ok(shared.includes('findTopicFatigue(result,recent,replacedTitle,accepted,now)'));
+ assert.ok(shared.includes('temporarily_overused_topics:[...excludedTopics]'));
+ assert.ok(edge.includes('policy:"three"'));
  assert.ok(edge.includes('db.from("three_things").insert('));
 });

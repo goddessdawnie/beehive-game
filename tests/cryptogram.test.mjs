@@ -29,7 +29,7 @@ test('guess replacement is one-to-one, global, undo-friendly and rejects self ma
 });
 
 test('Hint audits the whole board before revealing one random missing letter',async()=>{
- const {applyHint,creativeQuestFor}=await import('../js/cryptogram.js');
+ const {applyHint}=await import('../js/cryptogram.js');
  const seed=77,cipher=encode('The dragon guards his glittering treasure.',seed);
  const letters=[...new Set(cipher.match(/[A-Z]/g))],inverse=Object.fromEntries(Object.entries(substitution(seed)).map(([p,c])=>[c,p]));
  const [a,b,c]=letters,wrong={ [a]:inverse[a],[b]:inverse[c],[c]:inverse[b] };
@@ -40,7 +40,4 @@ test('Hint audits the whole board before revealing one random missing letter',as
  assert.deepEqual(first.added,{cipher:b,plain:inverse[b]});
  assert.deepEqual(last.added,{cipher:letters.at(-1),plain:inverse[letters.at(-1)]});
  assert.equal(Object.keys(first.guesses).length,2);assert.equal(first.guesses[a],inverse[a]);
- let tasks=0,creative=0;
- for(let s=0;s<20000;s++){if(categoryFor(s)==='task')tasks++;if(creativeQuestFor(s)){assert.equal(categoryFor(s),'task');creative++;}}
- assert.ok(creative/tasks>0.12&&creative/tasks<0.18,String(creative/tasks));
 });

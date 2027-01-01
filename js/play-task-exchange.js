@@ -1,3 +1,15 @@
+// Add generated choices only before presenting a fresh/reserved menu. The
+// server owns source IDs and the menu version; a failed Edge call leaves the
+// deterministic receipt intact. No task action or currency debit occurs here.
+export async function enrichTaskMenu(data,game,instance,request){
+ if(!data||typeof instance!=='string'||!Number.isInteger(data.menu_version)||data.menu_version<0)return data;
+ try{
+  const next=await request({game,instance,version:data.menu_version});
+  if(next&&Number.isInteger(next.menu_version)&&next.menu_version>=data.menu_version&&Array.isArray(next.task_offers))
+   return {...data,menu_version:next.menu_version,task_offers:playTaskOffers(next.task_offers)};
+ }catch{}
+ return data;
+}
 // Shared presentation only. Authoritative offers, prices and unlock receipts
 // belong to each game's server adapter, never to the cached browser state.
 export function playTaskOffers(list,limit=16){
@@ -6,7 +18,7 @@ export function playTaskOffers(list,limit=16){
  for(const o of list){
   if(!o||!Number.isInteger(o.slot)||o.slot<1||o.slot>limit||seen.has(o.slot)||
     typeof o.title!=='string'||!o.title.trim()||!['tiny','medium'].includes(o.difficulty))continue;
-  seen.add(o.slot);offers.push({slot:o.slot,title:o.title,difficulty:o.difficulty});
+  seen.add(o.slot);offers.push({slot:o.slot,title:o.title,difficulty:o.difficulty,...(typeof o.detail==='string'&&o.detail.trim()?{detail:o.detail.slice(0,240)}:{})});
  }
  return offers;
 }
@@ -87,7 +99,7 @@ export function createPlayTaskExchangeUI({root,prefix,onTask,onCancel,onConfirm,
     event.preventDefault();activate();
    },{passive:false});
    button.onclick=activate;
-   row.append(size,title,button);
+   row.append(size,title);if(o.detail)row.append(node('small','task-detail'+suffix,o.detail,'muted'));row.append(button);
    return {row,button,offer:o};
   });
   list.replaceChildren(...rows.map(r=>r.row));

@@ -135,7 +135,6 @@ export function recentPromptLines(history,kind){
  return [...candidates.filter(x=>x.category===kind),...candidates.filter(x=>x.category!==kind)].slice(0,8).map(x=>x.line);
 }
 function pick(a,r){return a[Math.floor(r()*a.length)];}
-export function creativeQuestFor(seed){return categoryFor(seed)==='task'&&rng(seed^0x8712A9AF)()<0.15;}
 export function localMessage(seed){
  const r=rng(seed^0x7189a23),selected=categoryFor(seed);
  let category=selected,attribution='',line;

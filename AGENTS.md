@@ -13,6 +13,7 @@ This is a small static GitHub Pages application, not a framework project. Keep t
 | Auth-safe task/estate refresh and complete browser task history | `js/task-refresh.js` coordinates scoped/full requests and owns one projected 18-field, exact-count keyset-paged task reader; both `index.html` paths reuse it. Complete local history/search survives beyond 1,000 records. Reward/catalog/explicit refreshes remain full |
 | Sleep history browser UI | `js/sleep-ui.js` (native module, injected authenticated RPC and DOM access); tab activation remains in `index.html` |
 | Visual styles, theme and estate layering | `css/beehive.css`; asset URLs are relative to `css/` |
+| Shared task pull | supabase/functions/_shared/task-pull.js owns current context, common guards and generation (quote, Three Things, mixed); private bee.task_pull_candidates and bee.task_pull_slots own live candidate policy and mode probabilities; task-pull Edge augments only versioned reserved menus. See [task pull](docs/task-pull.md). |
 | Play game registry | `js/game-registry.js` |
 | Shared quote games | `js/correspondence-engine.js` owns weighted draw deck, recent-message history, shared quest controls and receipt requests; game adapters own cipher/board proof and progress |
 | Scene images and generated catalog | `assets/`, `scripts/build-scene-catalog.mjs` |
