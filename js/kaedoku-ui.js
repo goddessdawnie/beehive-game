@@ -1,10 +1,10 @@
 import {conflicts, isSolved, sizes,solve} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270101-kaedeep1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaedeep1';
-import {canonicalLayout,tierForDraw,rewardTier,classifyChallenge,validateGenerated,hasBalancedTerritories,isFreshLayout,selectFallback} from './kaedoku-generate.js?v=20270101-kaedeep1';
-import {readPlayMode,writePlayMode} from './play-preferences.js?v=20270101-kaedeep1';
-import {generateInWorker} from './kaedoku-draw.js?v=20270101-kaedeep1';
+import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270102-beemium1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-beemium1';
+import {canonicalLayout,tierForDraw,rewardTier,classifyChallenge,validateGenerated,hasBalancedTerritories,isFreshLayout,selectFallback} from './kaedoku-generate.js?v=20270102-beemium1';
+import {readPlayMode,writePlayMode} from './play-preferences.js?v=20270102-beemium1';
+import {generateInWorker} from './kaedoku-draw.js?v=20270102-beemium1';
 export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, taskLocation=()=> 'Anywhere', requestHelp=async()=>{throw Error('Assistance unavailable')}, claimReward=async()=>{throw Error('Reward service unavailable')}}){
   let owner=null, mode='normal', state=null, undo=[], gesture=null, preview=null, gate=null, gateBusy=false, gateEpoch=0;
   let previousConflicts=new Set();

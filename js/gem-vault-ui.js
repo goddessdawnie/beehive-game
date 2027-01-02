@@ -1,15 +1,17 @@
 import {playTaskLocation} from './play-task-location.js';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaedeep1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-beemium1';
 import {levels} from './gem-vault-levels.js';
 import {GEMS,CAPACITY,completed,solved,replay,replayVisible,transfer,hasMoves,maxExtraSlots,winCoins} from './gem-vault.js';
 import {GRADES,candidate,fingerprint,generateCandidate} from './gem-vault-generator.js';
 
 // Group immutable candidate slots by benefit. Slots 1 and 2 remain the
 // original high-grade first and second choices for old clients and saves.
-export function vaultTaskChoices(list,grade,extra){
+export function vaultTaskChoices(list,grade,extra,offerLimit){
  const two=maxExtraSlots(grade)===2;
- const allowed=two?(extra===0?[1,3,4]:extra===1?[2,5,6]:[]):extra===0?[1,2,3]:[];
- return playTaskOffers(list,6).filter(o=>allowed.includes(o.slot));
+ const total=Number.isInteger(offerLimit)&&offerLimit>=1&&offerLimit<=16?offerLimit:two?6:3;
+ const slots=Array.from({length:total},(_,i)=>i+1);
+ const allowed=!two?(extra===0?slots:[]):extra>1?[]:total<=2?[extra+1]:total===4?(extra?[2,4]:[1,3]):extra?[2,5,6,...slots.filter(n=>n>=8&&n%2===0)]:[1,3,4,...slots.filter(n=>n>=7&&n%2===1)];
+ return playTaskOffers(list).filter(o=>o.slot<=total&&allowed.includes(o.slot));
 }
 
 export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Florence',storage=localStorage}){
@@ -19,8 +21,8 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
  const originals=new Map(levels.map(level=>[level.id,level]));
  const allLevels=(s=state)=>s?.generated?[...levels,s.generated]:levels;
  const lookup=(id,s=state)=>originals.get(id)||(s?.generated?.id===id?s.generated:null);
- const taskOffers=list=>playTaskOffers(list,6);
- const offersFor=(current,extra)=>vaultTaskChoices(current.task_offers,current.grade,extra);
+ const taskOffers=list=>playTaskOffers(list);
+ const offersFor=(current,extra)=>vaultTaskChoices(current.task_offers,current.grade,extra,current.offer_limit);
  const isTaskAction=action=>action==='task1'||action==='task2';
  const exchange=createPlayTaskExchangeUI({root:el('vault-exchange'),prefix:'vault',
   onTask:slot=>{if(state){selectedOfferSlot=slot;confirmation=slotCount(level().id)?'task2':'task1';paint();}},
@@ -249,7 +251,7 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
    }
    if(gen&&id===gen&&Array.isArray(data.task_offers)){
     const previous=state.generated.menu_version??0,next=Number.isSafeInteger(data.menu_version)&&data.menu_version>=0?data.menu_version:0;
-    state.generated.task_offers=taskOffers(data.task_offers);state.generated.menu_version=next;
+    state.generated.task_offers=taskOffers(data.task_offers);state.generated.offer_limit=data.offer_limit??state.generated.offer_limit;state.generated.menu_version=next;
     if(next!==previous&&action==='status'){state.rerollDraft=null;if(isTaskAction(confirmation)||confirmation==='reroll'){confirmation=false;message='Task menu updated; choose your task again.';}}
    }
    balance=Number(data.balance);coinCost=Number.isSafeInteger(data.coin_cost)&&data.coin_cost>0?data.coin_cost:null;rerollCost=Number.isSafeInteger(data.reroll_cost)&&data.reroll_cost>0?data.reroll_cost:null;serverKnown=true;
@@ -314,7 +316,7 @@ export function createGemVaultUI({el,request,requestDraw,taskLocation=()=>'Flore
    if(data?.id!=='draw-'+draft.id||data.grade!==draft.grade||!validGenerated(data))throw Error('Vault was not verified');
    const old=state.generated?.id;
    if(old){delete state.runs[old];delete state.pending[old];state.won=state.won.filter(id=>id!==old);state.boosted=state.boosted.filter(id=>id!==old);state.secondBoosted=state.secondBoosted.filter(id=>id!==old);delete state.rewards[old];}
-   state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board,veil:data.veil??0,task_offers:taskOffers(data.task_offers),menu_version:Number.isSafeInteger(data.menu_version)&&data.menu_version>=0?data.menu_version:0};
+   state.generated={id:data.id,grade:data.grade,seed:data.seed,attempt:data.attempt,board:data.board,veil:data.veil??0,task_offers:taskOffers(data.task_offers),offer_limit:data.offer_limit,menu_version:Number.isSafeInteger(data.menu_version)&&data.menu_version>=0?data.menu_version:0};
    const signature=fingerprint(data.board);
    state.recent=[...state.recent.filter(f=>f!==signature),signature].slice(-20);
    state.draft=null;state.rerollDraft=null;state.index=levels.length;message='';selected=-1;save();

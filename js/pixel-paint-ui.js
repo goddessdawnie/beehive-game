@@ -1,6 +1,6 @@
-import {paintPicture,paintFrontier,paintInk,paintNeedsContrast,nearestPaintTarget} from './pixel-paint.js?v=20270101-kaedeep1';
-import {createPicturePoolRefill} from './picture-grid.js?v=20270101-kaedeep1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaedeep1';
+import {paintPicture,paintFrontier,paintInk,paintNeedsContrast,nearestPaintTarget} from './pixel-paint.js?v=20270102-beemium1';
+import {createPicturePoolRefill} from './picture-grid.js?v=20270102-beemium1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-beemium1';
 import {playTaskLocation} from './play-task-location.js';
 
 export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> 'Florence',storage=localStorage}){
@@ -173,7 +173,7 @@ export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> '
   el('pp-coins').hidden=!receipt.pending_id;el('pp-coins').disabled=busy||receipt.balance<receipt.coin_cost;
   el('pp-coins').textContent='Rescue · '+receipt.coin_cost+' 🪙';
   if(receipt.pending_id&&receipt.stuck){
-   exchange.paint({offers:playTaskOffers(receipt.task_offers,3),selectedSlot,captionText:'Do any one of these tasks',
+   exchange.paint({offers:playTaskOffers(receipt.task_offers),selectedSlot,captionText:'Do any one of these tasks',
     canUnlock:true,disabled:busy,pending:busy,confirmation,coinCost:receipt.coin_cost,coinAffordable:receipt.balance>=receipt.coin_cost,
     canReroll:true,rerollCost:receipt.reroll_cost,rerollAffordable:receipt.balance>=receipt.reroll_cost,
     taskBenefit:'a temporary overflow slot',coinBenefit:'a temporary overflow slot',afterUnlock:'The slot disappears when its paint is used.'});

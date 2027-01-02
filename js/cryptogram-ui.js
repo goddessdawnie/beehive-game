@@ -1,5 +1,5 @@
 import {ALPHABET,GRADES,LABELS,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,validSeed} from './cryptogram.js';
-import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270101-kaedeep1';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270102-beemium1';
 const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 // Widths are measured from the actual tiles (including punctuation). Compact
@@ -34,7 +34,7 @@ export function nextTileIndex(cipher,guesses,from=-1,step=1,skipFilled=true){
  }
  return -1;
 }
-export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.randomUUID(),confirmAction=message=>window.confirm(message)}){
+export function createCryptogramUI({el,request,readPolicy,seed=randomSeed,uuid=()=>crypto.randomUUID(),confirmAction=message=>window.confirm(message)}){
  let owner=null,epoch=0,state=null,busy=false,selectedAt=-1,error='',ready=false,lastBoardWidth=0;
  const by=k=>el('crypto-'+k),panel=el('play-cryptogram');
  const text=(k,v)=>by(k).textContent=v;
@@ -142,7 +142,7 @@ export function createCryptogramUI({el,request,seed=randomSeed,uuid=()=>crypto.r
   const e=epoch,who=owner;busy=true;error='';render();
   text('status','Drawing correspondence…');
   try{
-   const content=await drawCorrespondence({owner:who,request,seed,uuid,stillCurrent:()=>e===epoch&&who===owner});
+   const content=await drawCorrespondence({owner:who,request,readPolicy,seed,uuid,stillCurrent:()=>e===epoch&&who===owner});
    if(!content||e!==epoch||who!==owner)return;
    const cipher=encode(content.line,content.seed),guesses=clues(content.line,content.seed,grade);
    state={...content,grade,cipher,guesses,history:[],receipt:null,pending:null,actionResult:null};

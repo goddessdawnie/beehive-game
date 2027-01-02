@@ -1,6 +1,6 @@
 import {rngFromSeed,solve,sizes} from './kaedoku.js';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {gradePuzzle,challengeProfile} from './kaedoku-logic.js?v=20270101-kaedeep1';
+import {gradePuzzle,challengeProfile} from './kaedoku-logic.js?v=20270102-beemium1';
 import {deepSeeds} from './kaedoku-deep-seeds.js';
 const tiers=['easy','medium','hard','fiendish','nefarious','diabolical'];
 // The smaller boards retain their existing distribution. 9×9 is Dawn's

@@ -1,9 +1,9 @@
 import {ALPHABET,validMessage,validSeed,LABELS} from './cryptogram.js';
-import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270101-kaedeep1';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270102-beemium1';
 import {GRADES,makeAcrostic,clueNumber,assign,checkedGuesses,acrosticSolved,acrosticHint,acrosticGivens,quoteClaim,recentClueBoards,rememberClueBoard} from './acrostic.js?v=20261231-acrostic2';
 const PREFIX='beehive.acrostic.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
-export function createAcrosticUI({el,request,confirmAction=message=>window.confirm(message),seed=randomSeed,uuid=()=>crypto.randomUUID()}){
+export function createAcrosticUI({el,request,readPolicy,confirmAction=message=>window.confirm(message),seed=randomSeed,uuid=()=>crypto.randomUUID()}){
  const by=id=>el('acro-'+id),panel=el('play-acrostic'),doc=panel.ownerDocument;
  let owner=null,epoch=0,state=null,puzzle=null,selected=-1,tiles=[],busy=false,ready=false,feedback='',fixed={},clueRecent=[];
  const storage=()=>PREFIX+owner,done=()=>!!state&&!!puzzle&&acrosticSolved(puzzle,state.guesses,state.line);
@@ -97,7 +97,7 @@ export function createAcrosticUI({el,request,confirmAction=message=>window.confi
   const grade=by('grade').value;if(!GRADES.includes(grade))return;
   const who=owner,e=epoch;busy=true;feedback='';render(false);
   try{
-   const content=await drawCorrespondence({owner:who,request,seed,uuid,stillCurrent:()=>owner===who&&epoch===e});
+   const content=await drawCorrespondence({owner:who,request,readPolicy,seed,uuid,stillCurrent:()=>owner===who&&epoch===e});
    if(!content||owner!==who||epoch!==e)return;
    const fresh=makeAcrostic(content.line,content.seed,grade,{recent:clueRecent}),guesses=acrosticGivens(fresh,content.seed,grade);
    const clueWords=fresh.clues.map(c=>c.word);

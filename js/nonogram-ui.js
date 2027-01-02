@@ -1,6 +1,6 @@
-import {loadPictureGrids,PICTURE_GRID_CATEGORIES,validatePictureGrid,createPicturePoolRefill} from './picture-grid.js?v=20270101-kaedeep1';
-import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20270101-kaedeep1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270101-kaedeep1';
+import {loadPictureGrids,PICTURE_GRID_CATEGORIES,validatePictureGrid,createPicturePoolRefill} from './picture-grid.js?v=20270102-beemium1';
+import {nonogramPuzzle,nonogramMarkColor,validMarks,proofFor,nonogramSolved,setMark,strokeValue,strokeCells,nonogramClueProgress,autoCrossNonogram,restoreAssistedNonogram} from './nonogram.js?v=20270102-beemium1';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-beemium1';
 import {playTaskLocation} from './play-task-location.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -129,9 +129,9 @@ export function createNonogramUI({el,request,requestRefill,taskLocation=()=> 'Fl
   el('nonogram-close-menu').disabled=busy;
   el('nonogram-coins').disabled=busy||receipt?.balance<receipt?.coin_cost||!pending;
   el('nonogram-coins').textContent='Unlock · '+(receipt?.coin_cost??'—')+' 🪙';
-  el('nonogram-offer-empty').hidden=!!playTaskOffers(receipt?.task_offers,3).length;
+  el('nonogram-offer-empty').hidden=!!playTaskOffers(receipt?.task_offers).length;
   el('nonogram-replace-warning').textContent=!finished&&played?'Your current puzzle stays here unless you confirm another picture.':'A new picture, not a hint.';
-  if(menu&&pending)exchange.paint({offers:playTaskOffers(receipt.task_offers,3),selectedSlot,
+  if(menu&&pending)exchange.paint({offers:playTaskOffers(receipt.task_offers),selectedSlot,
    captionText:'Do any one of these tasks',canUnlock:true,disabled:busy,pending:busy,confirmation,
    coinCost:receipt.coin_cost,coinAffordable:receipt.balance>=receipt.coin_cost,
    canReroll:true,rerollCost:receipt.reroll_cost,rerollAffordable:receipt.balance>=receipt.reroll_cost,

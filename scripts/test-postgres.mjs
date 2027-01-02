@@ -91,6 +91,19 @@ try{
  const again=await waiting;assert.ok(again.granted);assert.equal(again.charged,false);await b.query('commit');
  assert.equal((await observer.query("select count(*)::int n from public.reward_ledger where owner_id=$1 and coins_delta=-50",[helpOwner])).rows[0].n,1);
  console.log('PASS Kaedoku assistance receipt race, one debit');
+ // Exercise a non-default price and menu size with the real authenticated
+ // endpoint, then roll back all changes in the disposable database.
+ await a.query('begin');
+ await a.query('update bee.beemium_settings set skip_cost=61,reroll_cost=7,menu_size=5,generated_percent=0,quote_quest_percent=15');
+ await a.query("select set_config('request.jwt.claim.sub',$1,true)",[helpOwner]);
+ await a.query('set local role authenticated');
+ const config=(await a.query('select public.beemium_policy() v')).rows[0].v;
+ assert.equal(config.skip_cost,61);assert.equal(config.menu_size,5);assert.equal(config.quote_quest_percent,15);
+ const fresh=await a.query("select public.kaedoku_assistance('prepare',$1,'Anywhere',null,null,null,null) v",['hint:'+randomUUID()]);
+ assert.equal(fresh.rows[0].v.coin_cost,61);assert.equal(fresh.rows[0].v.reroll_cost,7);
+ await a.query('rollback');
+ console.log('PASS native authenticated Beemium policy and configured receipt quotes');
+
 
 
  // Simultaneous receipt and immediate task claims are serialized at the owner
