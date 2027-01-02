@@ -45,3 +45,42 @@ Kaedoku's Relaxing button affects the *next* draw only, with 60% Easy,
 35% Moderate and 5% Hard, never Fiendish or above. Its safe fallback cannot
 escalate above the requested difficulty. This first adopter does not change
 other games; neither mode changes existing puzzles, rewards or hint gates.
+
+## 11×11 expansion
+
+The new optional size has 121 cells and 11 named, distinct territories.
+Legacy encoded layouts/IDs remain unchanged. Region 10 is encoded as the
+single character `a`; `g1:11:<121-character layout>` uses the existing
+canonical symmetry/owner receipt contract. No old save migration, new
+currency, task charge, or award rate. The existing authenticated achievement
+Edge function and service-role claim RPC validate the expanded size.
+Hard still pays two coins; Fiendish and above five. Lower grades pay zero.
+Ordinary play/new boards remain free; teaching hints and Possibilities use
+the same Beemium settings.
+
+11×11 uses original seeded connected-boundary mutation rather than burning
+the phone's budget on low-uniqueness random growth. Offline roots were derived
+from the project's own original 9×9 shapes by inserting a perimeter, placing
+two new corner territories, and mutating boundaries; not imported player
+screenshots or finite served levels. The exact roots are forbidden outputs;
+each result has a unique solution, one character per cell, canonical ID,
+balanced connected regions and minimum 28 boundary-edge distance under every
+symmetry from the last 20 boards. Up to three singleton territories are allowed
+on 11×11 (eight non-singletons minimum); 9×9 limits remain unchanged.
+No 11×11 static fallback: if generation fails, keep the current board and
+offer another free attempt.
+
+The six-tier Normal distribution matches 9×9. Large-board Nefarious requires
+cost 3 or cost 2 with at least 8 conditional eliminations; Diabolical requires
+cost 4+ and at least 13. The larger counts scale the earlier 9×9 thresholds
+without treating size alone as difficulty. Relaxing retains the 60/35/5 mix.
+Hall group-subset evaluation caches unions by subset, preserving the former
+deduction order and meaning while reducing redundant work on large boards.
+
+Run `node scripts/benchmark-kaedoku-large.mjs 60` and
+`node scripts/benchmark-kaedoku-large.mjs 30 relaxing`. In the measured
+development run all 90 boards were unique, connected, valid and fresh:
+60 across all six levels, 30 easy/medium/hard with rolling recent-20 protection.
+Nefarious used 10–19 conditional exclusions (proof cost 2–3), Diabolical
+13–31 (cost 4); generation maximum 761 ms on this development CPU.
+These are engine measurements, not phone timings or human percentile claims.

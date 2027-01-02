@@ -1,10 +1,10 @@
-import {conflicts, isSolved, sizes,solve} from './kaedoku.js';
+import {conflicts, isSolved, sizes,solve,decodeLayout} from './kaedoku.js?v=20270102-kaedoku11';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270102-wordle1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-wordle1';
-import {canonicalLayout,tierForDraw,rewardTier,classifyChallenge,validateGenerated,hasBalancedTerritories,isFreshLayout,selectFallback} from './kaedoku-generate.js?v=20270102-wordle1';
-import {readPlayMode,writePlayMode} from './play-preferences.js?v=20270102-wordle1';
-import {generateInWorker} from './kaedoku-draw.js?v=20270102-wordle1';
+import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270102-kaedoku11';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-kaedoku11';
+import {canonicalLayout,tierForDraw,rewardTier,classifyChallenge,validateGenerated,hasBalancedTerritories,isFreshLayout,selectFallback} from './kaedoku-generate.js?v=20270102-kaedoku11';
+import {readPlayMode,writePlayMode} from './play-preferences.js?v=20270102-kaedoku11';
+import {generateInWorker} from './kaedoku-draw.js?v=20270102-kaedoku11';
 export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, taskLocation=()=> 'Anywhere', requestHelp=async()=>{throw Error('Assistance unavailable')}, claimReward=async()=>{throw Error('Reward service unavailable')}}){
   let owner=null, mode='normal', state=null, undo=[], gesture=null, preview=null, gate=null, gateBusy=false, gateEpoch=0;
   let previousConflicts=new Set();
@@ -12,11 +12,11 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   const staticKeys=new Map();
   const pulse=(pattern)=>{try{globalThis.navigator?.vibrate?.(pattern);}catch{}};
   const haptics={conflict:35,win:[30,45,65]};
-  const bankKeys=n=>{if(!staticKeys.has(n))staticKeys.set(n,puzzleBank[n].map(s=>canonicalLayout(n,s)));return staticKeys.get(n);};
+  const bankKeys=n=>{if(!staticKeys.has(n))staticKeys.set(n,(puzzleBank[n]??[]).map(s=>canonicalLayout(n,s)));return staticKeys.get(n);};
   const busy=new Set();
   const grid=el('kaedoku-grid'),modeButton=el('kaedoku-mode');
   const storageKey=()=> 'beehive.kaedoku.v1.'+owner;
-  const palette=['#f2aead','#eed291','#a9dbb7','#a9c8ee','#d6b5ec','#f0b9d7','#acdcd9','#e1c5aa','#d4d8a2'];
+  const palette=['#f2aead','#eed291','#a9dbb7','#a9c8ee','#d6b5ec','#f0b9d7','#acdcd9','#e1c5aa','#d4d8a2','#f09a5a','#879bc8'];
   function save(){
     if(!owner||!state)return;
     try{storage.setItem(storageKey(),JSON.stringify({...state,undo:undo.slice(-100)}));}catch{}
@@ -29,7 +29,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
       if(!s||!sizes.includes(s.n)||!validMarks(s.marks,s.n))return null;
       if(s.generated){const g=checkedGenerated(s.n,s.generated.layout);if(!g||g.id!==s.generated.id||g.tier!==s.generated.tier)return null;
         if(s.generated.challengeTier&&rewardTier(s.generated.challengeTier)!==g.tier)return null;}
-      else if(!Number.isInteger(s.index)||s.index<0||s.index>=puzzleBank[s.n].length)return null;
+      else if(!Number.isInteger(s.index)||s.index<0||s.index>=(puzzleBank[s.n]?.length??0))return null;
       if(s.hypothesis&&validMarks(s.hypothesis.base,s.n)){
         s.hypothesis={base:s.hypothesis.base,undo:validUndo(s.hypothesis.undo,s.n)};
       }else delete s.hypothesis;
@@ -53,7 +53,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   const gradeFor=()=>state.generated?.challengeTier??baseGradeFor();
   function checkedGenerated(n,layout){
     if(typeof layout!=='string'||layout.length!==n*n)return null;
-    const solution=solve(n,[...layout].map(Number),{limit:1})[0];
+    const solution=solve(n,decodeLayout(layout),{limit:1})[0];
     return validateGenerated(n,layout,solution);
   }
   function rememberSeen(){
@@ -129,7 +129,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
     else {paint();if(state?.pendingHelp?.unresolved&&!gate)void beginHelp(state.pendingHelp.kind);}
     void drainRewards();
   }
-  const regionList=()=>[...layoutFor()].map(Number);
+  const regionList=()=>decodeLayout(layoutFor());
   const dragons=()=>state.marks.flatMap((m,i)=>m===2?[i]:[]);
   function remember(marks){
     undo.push(marks.slice());if(undo.length>100)undo.shift();
@@ -253,7 +253,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
         const solution=dynamic?entry?.solution:entry,layout=dynamic?entry?.layout:puzzleBank[n]?.[index];
         const validation=dynamic?validateGenerated(n,layout,solution):null;
         const grade=dynamic?validation?.tier:puzzleGrades[n]?.[index];
-        if(!layout||!rewardCoins(grade)||dynamic&&validation?.id!==id||!Array.isArray(solution)||new Set(solution).size!==n||solution.some(i=>!Number.isInteger(i)||i<0||i>=n*n)||!isSolved(n,[...layout].map(Number),solution)){
+        if(!layout||!rewardCoins(grade)||dynamic&&validation?.id!==id||!Array.isArray(solution)||new Set(solution).size!==n||solution.some(i=>!Number.isInteger(i)||i<0||i>=n*n)||!isSolved(n,decodeLayout(layout),solution)){
           delete meta.pending[id];saveMeta();continue;
         }
         const receipt=await claimReward({owner:who,id,solution,layout:dynamic?layout:undefined,n});
@@ -338,7 +338,7 @@ export function createKaedokuUI({el, storage=localStorage, random=()=>Math.rando
   function paint(focusIndex){
     if(!state)return;
     const n=state.n,regions=regionList(),placed=dragons(),bad=conflicts(n,regions,placed),won=isSolved(n,regions,placed);
-    grid.style.setProperty('--kaedoku-size',n);
+    grid.style.setProperty('--kaedoku-size',n);grid.dataset.size=n;
     const selectedFocus=grid.contains(document.activeElement)?Number(document.activeElement.dataset.cell):null;
     const buttons=[];
     for(let i=0;i<n*n;i++){

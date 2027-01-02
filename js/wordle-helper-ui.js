@@ -1,7 +1,7 @@
-import {prepareWordleImage} from './wordle-grid.js?v=20270102-wordle1';
-import {normalizeRows,candidateWords,lookupInstance} from './wordle-helper.js?v=20270102-wordle1';
-import {wordleLexicon} from './wordle-lexicon.js?v=20270102-wordle1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-wordle1';
+import {prepareWordleImage} from './wordle-grid.js?v=20270102-kaedoku11';
+import {normalizeRows,candidateWords,lookupInstance} from './wordle-helper.js?v=20270102-kaedoku11';
+import {wordleLexicon} from './wordle-lexicon.js?v=20270102-kaedoku11';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-kaedoku11';
 
 const colors={'?':'Unmarked',B:'Gray · absent',Y:'Yellow · wrong position',G:'Green · correct'};
 const next={'?':'B',B:'Y',Y:'G',G:'?'};

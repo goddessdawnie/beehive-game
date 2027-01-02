@@ -6,6 +6,7 @@ import {puzzleBank} from "../../../js/kaedoku-puzzles.js";
 const origin="https://goddessdawnie.github.io";
 const headers={"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers});
+// Generated 11×11 boards use the same owner-scoped reward receipt; the validator decodes a single base-36 region character.
 const staticKeys=new Map(Object.entries(puzzleBank).map(([n,boards])=>[Number(n),new Set(boards.map(s=>canonicalLayout(Number(n),s)))]));
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});

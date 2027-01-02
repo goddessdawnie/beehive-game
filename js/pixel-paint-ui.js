@@ -1,6 +1,6 @@
-import {paintPicture,paintFrontier,paintInk,paintNeedsContrast,nearestPaintTarget} from './pixel-paint.js?v=20270102-wordle1';
-import {createPicturePoolRefill} from './picture-grid.js?v=20270102-wordle1';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-wordle1';
+import {paintPicture,paintFrontier,paintInk,paintNeedsContrast,nearestPaintTarget} from './pixel-paint.js?v=20270102-kaedoku11';
+import {createPicturePoolRefill} from './picture-grid.js?v=20270102-kaedoku11';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-kaedoku11';
 import {playTaskLocation} from './play-task-location.js';
 
 export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> 'Florence',storage=localStorage}){
