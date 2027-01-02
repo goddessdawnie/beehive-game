@@ -32,7 +32,7 @@ export function createHexWumpusUI({el,request,taskLocation=()=> 'Florence',stora
    const midX=board.clientWidth/2,midY=board.clientHeight/2;
    x=Math.max(midX-limitX,Math.min(midX+limitX,x));y=Math.max(midY-limitY,Math.min(midY+limitY,y));
   }
-  cam={x,y};world.style.transform='translate('+x+'px,'+y+'px)';
+  board.scrollLeft=0;board.scrollTop=0;cam={x,y};world.style.transform='translate('+x+'px,'+y+'px)';
  }
  function center(){
   if(!state||!world)return;

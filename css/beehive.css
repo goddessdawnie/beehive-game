@@ -389,6 +389,9 @@ body{font:16px system-ui,sans-serif;background:#fff8eb;color:#392c23;max-width:7
 #hex-hunt-board[data-large="true"]:active{cursor:grabbing}
 #hex-hunt-board[data-large="true"] .hex-hunt-cell{touch-action:none;font-size:clamp(12px,3.2vw,18px)!important}
 .hex-hunt-world{position:absolute;inset:0;transform-origin:0 0}
+/* Global buttons have 4px margins; a geometrically centered hex must not. */
+.hex-hunt-cell{margin:0!important}
+#hex-hunt-board[data-large="true"]{overflow:clip}
 .hex-hunt-cell[data-flutter="true"][data-visited="true"]{background:#40374d!important}
 .hex-hunt-cell[data-draft="true"][data-visited="true"]{background:#365e80!important}
 .hex-hunt-cell[data-draft="true"][data-flutter="true"][data-visited="true"]{background:#273e58!important}

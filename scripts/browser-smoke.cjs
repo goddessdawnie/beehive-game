@@ -1329,6 +1329,8 @@ assert.deepEqual(savedHunt.pits,lostHunt.pits);assert.deepEqual(savedHunt.bats,l
 assert.equal(savedHunt.visited[lostHunt.at].smell,null);assert.equal(savedHunt.arrows,3);
 assert.ok(await page.locator('#hex-hunt-board .hex-hunt-cell[data-current="true"]').evaluate(e=>{const b=e.getBoundingClientRect(),p=e.closest('#hex-hunt-board').getBoundingClientRect();return Math.abs(b.x+b.width/2-(p.x+p.width/2))<3&&Math.abs(b.y+b.height/2-(p.y+p.height/2))<3;}));
 const currentCaveCell=page.locator('#hex-hunt-board .hex-hunt-cell[data-current="true"]');
+assert.equal(await currentCaveCell.evaluate(e=>getComputedStyle(e).marginTop),'0px');
+assert.deepEqual(await caveBoard.evaluate(e=>[e.scrollLeft,e.scrollTop]),[0,0]);
 assert.equal(await currentCaveCell.getAttribute('data-draft'),String(savedHunt.visited[savedHunt.at].pit));
 assert.equal(await currentCaveCell.getAttribute('data-flutter'),String(savedHunt.visited[savedHunt.at].bat));
 await page.locator('#back-hex-wumpus').click();
