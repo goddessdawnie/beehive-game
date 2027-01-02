@@ -3,7 +3,11 @@
 One task engine has three selection modes. Direct existing pulls use live
 owner-scoped task/Possibility records, existing weighted sampling (overdue 3×,
 Anytime 1.5×), property and size eligibility, excluding creative tasks from the
-direct route. Generated pulls get a bounded current context of all active
+direct route. Timed recurring tasks (a recurrence rule plus a due timestamp)
+are eligible for game menus only after the actual due instant, not merely on
+the same calendar day. Shared eligibility also rechecks linked redemption;
+ordinary nonrecurring dated tasks retain their existing policy. Generated
+choices must not reinvent scheduled pet meals. Generated pulls get a bounded current context of all active
 Possibilities and open tasks (exact-count pages, cap 500 each; fail closed if
 incomplete), recent completed tasks, suggestions/feedback, and uncertain
 situation/work information. The same generation prompt, provider, collision,
