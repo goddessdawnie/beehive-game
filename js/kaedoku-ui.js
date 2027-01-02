@@ -1,10 +1,10 @@
-import {conflicts, isSolved, sizes,solve,decodeLayout} from './kaedoku.js?v=20270102-kaedoku11';
+import {conflicts, isSolved, sizes,solve,decodeLayout} from './kaedoku.js?v=20270102-hexhunt';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270102-kaedoku11';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-kaedoku11';
-import {canonicalLayout,tierForDraw,rewardTier,classifyChallenge,validateGenerated,hasBalancedTerritories,isFreshLayout,selectFallback} from './kaedoku-generate.js?v=20270102-kaedoku11';
-import {readPlayMode,writePlayMode} from './play-preferences.js?v=20270102-kaedoku11';
-import {generateInWorker} from './kaedoku-draw.js?v=20270102-kaedoku11';
+import {teachingHint,applyTeachingHint,rewardCoins,territoryNames} from './kaedoku-logic.js?v=20270102-hexhunt';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-hexhunt';
+import {canonicalLayout,tierForDraw,rewardTier,classifyChallenge,validateGenerated,hasBalancedTerritories,isFreshLayout,selectFallback} from './kaedoku-generate.js?v=20270102-hexhunt';
+import {readPlayMode,writePlayMode} from './play-preferences.js?v=20270102-hexhunt';
+import {generateInWorker} from './kaedoku-draw.js?v=20270102-hexhunt';
 export function createKaedokuUI({el, storage=localStorage, random=()=>Math.random(), generate=generateInWorker, taskLocation=()=> 'Anywhere', requestHelp=async()=>{throw Error('Assistance unavailable')}, claimReward=async()=>{throw Error('Reward service unavailable')}}){
   let owner=null, mode='normal', state=null, undo=[], gesture=null, preview=null, gate=null, gateBusy=false, gateEpoch=0;
   let previousConflicts=new Set();

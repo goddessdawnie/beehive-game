@@ -84,8 +84,8 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body,headers})
  }
  if(name==='nonogram'&&['task','buy','reroll'].includes(args.p_action)||name==='gem_vault'&&['task1','task2','buy','buy2','reroll'].includes(args.p_action))
   window.exchangeMutations.push({game:name,action:args.p_action,slot:args.p_offer_slot??null});
- if(name==='kaedoku_assistance'||name==='wordle_helper_exchange'){
- const key=(name==='kaedoku_assistance'?'mock-kaedoku-assist-':'mock-wordle-help-')+window.authUser?.id+'-'+args.p_instance;
+ if(['kaedoku_assistance','wordle_helper_exchange','hex_wumpus_rescue'].includes(name)){
+ const key='mock-'+name+'-'+window.authUser?.id+'-'+args.p_instance;
  let st=JSON.parse(localStorage.getItem(key)||'null');
  if(args.p_action==='prepare'&&!st)st={instance:args.p_instance,granted:false,menu_version:0,coin_cost:50,reroll_cost:10,balance:500,
  task_offers:[{slot:1,title:'Clean one counter',difficulty:'tiny'},{slot:2,title:'Fold a towel',difficulty:'tiny'},{slot:3,title:'Wipe a door',difficulty:'medium'}]};
@@ -1291,6 +1291,30 @@ assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons se
 await page.locator('#kaedoku-size').selectOption('9');
 assert.equal(await page.locator('#kaedoku-size').inputValue(),'9');
 await page.locator('#back-kaedoku').click();
+// Original hex cave: mobile/dark six-neighbor geometry, local save, actual loss and task-funded rescue.
+await page.locator('#open-hex-wumpus').click();
+await page.locator('#hex-hunt-mode').selectOption('normal');
+await page.locator('#hex-hunt-new').click();
+assert.equal(await page.locator('#hex-hunt-board .hex-hunt-cell').count(),61);
+assert.equal(await page.locator('#hex-hunt-board .hex-hunt-cell[data-adjacent="true"]').count(),6);
+assert.ok(await page.locator('#hex-hunt-board').evaluate(e=>e.getBoundingClientRect().right<=innerWidth&&e.getBoundingClientRect().height>150));
+const huntState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.hex-wumpus.v1.')))).state);
+const firstHunt=await huntState();
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-hex-wumpus').click();
+assert.deepEqual(await huntState(),firstHunt);
+for(let i=0;i<3;i++){
+ await page.locator('#hex-hunt-aim').click();await page.locator('#hex-hunt-board [data-cell="1,0"]').click();
+ await page.locator('#hex-hunt-fire').click();
+}
+const lostHunt=await huntState();assert.equal(lostHunt.status,'lost');
+await page.locator('#hex-hunt-rescue').click();await page.locator('#hex-hunt-task-unlock').waitFor();
+await page.locator('#hex-hunt-task-unlock').click();await page.locator('#hex-hunt-confirm-buy').click();
+await page.waitForFunction(()=>document.querySelector('#hex-hunt-board').dataset.state==='playing');
+const savedHunt=await huntState();assert.notEqual(savedHunt.at,lostHunt.at);assert.notEqual(savedHunt.wumpus,lostHunt.wumpus);
+assert.deepEqual(savedHunt.pits,lostHunt.pits);assert.deepEqual(savedHunt.bats,lostHunt.bats);
+assert.equal(savedHunt.visited[lostHunt.at].smell,null);assert.equal(savedHunt.arrows,3);
+await page.locator('#back-hex-wumpus').click();
+
 // Gem Vault is a first-class Play game, with actual paired tap movement.
 await page.locator('#open-gem-vault').click();
 assert.equal(await page.locator('#open-mosaic').count(),0,'Retire the rejected prototype');

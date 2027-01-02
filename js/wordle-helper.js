@@ -1,4 +1,4 @@
-import {grade} from './wordle-grade.js?v=20270102-kaedoku11';
+import {grade} from './wordle-grade.js?v=20270102-hexhunt';
 
 // Exact feedback matching, rather than independently merging gray/yellow sets,
 // preserves repeated-letter multiplicity and positions across all guesses.

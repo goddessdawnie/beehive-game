@@ -114,6 +114,15 @@ try{
  assert.equal((await observer.query("select count(*)::int n from reward_ledger where owner_id=$1 and reason=$2 and coins_delta=-50",[helpOwner,'wordle_helper:'+wordHelpId])).rows[0].n,1);
  console.log('PASS Wordle helper receipt race, one debit');
 
+ const rescueId='rescue:'+randomUUID()+':1';
+ await observer.query("insert into public.reward_ledger(owner_id,coins_delta,reason) values($1,100,'test rescue')",[helpOwner]);
+ const rescue=async(c,action,cost=null)=>(await c.query("select public.hex_wumpus_rescue($1,$2,'Anywhere',null,$3,null,null) v",[action,rescueId,cost])).rows[0].v;
+ await helpBegin(a);assert.equal((await rescue(a,'prepare')).granted,false);await a.query('commit');
+ await helpBegin(a);await helpBegin(b);assert.ok((await rescue(a,'buy',50)).charged);
+ const rescueWait=rescue(b,'buy',50);await blocked(observer,b,a);await a.query('commit');
+ const rescueAgain=await rescueWait;assert.ok(rescueAgain.granted);assert.equal(rescueAgain.charged,false);await b.query('commit');
+ assert.equal((await observer.query("select count(*)::int n from reward_ledger where owner_id=$1 and reason=$2 and coins_delta=-50",[helpOwner,'hex_wumpus_rescue:'+rescueId])).rows[0].n,1);
+ console.log('PASS hex cave rescue owner receipt race, one debit');
  // Exercise a non-default price and menu size with the real authenticated
  // endpoint, then roll back all changes in the disposable database.
  await a.query('begin');
