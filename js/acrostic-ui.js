@@ -1,6 +1,6 @@
-import {ALPHABET,validMessage,validSeed,LABELS} from './cryptogram.js?v=20270102-hexhunt';
-import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270102-hexhunt';
-import {GRADES,makeAcrostic,clueNumber,assign,checkedGuesses,acrosticSolved,acrosticHint,acrosticGivens,quoteClaim,recentClueBoards,rememberClueBoard} from './acrostic.js?v=20270102-hexhunt';
+import {ALPHABET,validMessage,validSeed,LABELS} from './cryptogram.js?v=20270102-wumpus2';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270102-wumpus2';
+import {GRADES,makeAcrostic,clueNumber,assign,checkedGuesses,acrosticSolved,acrosticHint,acrosticGivens,quoteClaim,recentClueBoards,rememberClueBoard} from './acrostic.js?v=20270102-wumpus2';
 const PREFIX='beehive.acrostic.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 export function createAcrosticUI({el,request,readPolicy,confirmAction=message=>window.confirm(message),seed=randomSeed,uuid=()=>crypto.randomUUID()}){

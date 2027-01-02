@@ -1295,15 +1295,29 @@ await page.locator('#back-kaedoku').click();
 await page.locator('#open-hex-wumpus').click();
 await page.locator('#hex-hunt-mode').selectOption('normal');
 await page.locator('#hex-hunt-new').click();
-assert.equal(await page.locator('#hex-hunt-board .hex-hunt-cell').count(),61);
+assert.equal(await page.locator('#hex-hunt-board .hex-hunt-cell').count(),169);
 assert.equal(await page.locator('#hex-hunt-board .hex-hunt-cell[data-adjacent="true"]').count(),6);
 assert.ok(await page.locator('#hex-hunt-board').evaluate(e=>e.getBoundingClientRect().right<=innerWidth&&e.getBoundingClientRect().height>150));
 const huntState=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('beehive.hex-wumpus.v1.')))).state);
 const firstHunt=await huntState();
+const caveBoard=page.locator('#hex-hunt-board'),caveWorld=page.locator('.hex-hunt-world');
+const initialCamera=await caveWorld.evaluate(e=>e.style.transform);
+await caveBoard.scrollIntoViewIfNeeded();const caveBox=await caveBoard.boundingBox(),px=caveBox.x+caveBox.width/2,py=caveBox.y+caveBox.height/2;
+if(viewport.width<500){
+ const touch=await ctx.newCDPSession(page);
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:px,y:py}]});
+ await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:px+90,y:py+35}]});
+ await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await touch.detach();
+}else{await page.mouse.move(px,py);await page.mouse.down();await page.mouse.move(px+90,py+35,{steps:4});await page.mouse.up();}
+assert.notEqual(await caveWorld.evaluate(e=>e.style.transform),initialCamera);
+assert.deepEqual(await huntState(),firstHunt,'Panning must not move the player');
+await page.locator('#hex-hunt-center').click();
+assert.equal(await caveWorld.evaluate(e=>e.style.transform),initialCamera);
+const missTarget=['1,0','1,-1','0,-1','-1,0','-1,1','0,1'].find(k=>k!==firstHunt.wumpus);
 await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-hex-wumpus').click();
 assert.deepEqual(await huntState(),firstHunt);
 for(let i=0;i<3;i++){
- await page.locator('#hex-hunt-aim').click();await page.locator('#hex-hunt-board [data-cell="1,0"]').click();
+ await page.locator('#hex-hunt-aim').click();await page.locator('#hex-hunt-board [data-cell="'+missTarget+'"]').click();
  await page.locator('#hex-hunt-fire').click();
 }
 const lostHunt=await huntState();assert.equal(lostHunt.status,'lost');
@@ -1313,6 +1327,12 @@ await page.waitForFunction(()=>document.querySelector('#hex-hunt-board').dataset
 const savedHunt=await huntState();assert.notEqual(savedHunt.at,lostHunt.at);assert.notEqual(savedHunt.wumpus,lostHunt.wumpus);
 assert.deepEqual(savedHunt.pits,lostHunt.pits);assert.deepEqual(savedHunt.bats,lostHunt.bats);
 assert.equal(savedHunt.visited[lostHunt.at].smell,null);assert.equal(savedHunt.arrows,3);
+assert.ok(await page.locator('#hex-hunt-board .hex-hunt-cell[data-current="true"]').evaluate(e=>{const b=e.getBoundingClientRect(),p=e.closest('#hex-hunt-board').getBoundingClientRect();return Math.abs(b.x+b.width/2-(p.x+p.width/2))<3&&Math.abs(b.y+b.height/2-(p.y+p.height/2))<3;}));
+const currentCaveCell=page.locator('#hex-hunt-board .hex-hunt-cell[data-current="true"]');
+assert.equal(await currentCaveCell.evaluate(e=>getComputedStyle(e).marginTop),'0px');
+assert.deepEqual(await caveBoard.evaluate(e=>[e.scrollLeft,e.scrollTop]),[0,0]);
+assert.equal(await currentCaveCell.getAttribute('data-draft'),String(savedHunt.visited[savedHunt.at].pit));
+assert.equal(await currentCaveCell.getAttribute('data-flutter'),String(savedHunt.visited[savedHunt.at].bat));
 await page.locator('#back-hex-wumpus').click();
 
 // Gem Vault is a first-class Play game, with actual paired tap movement.

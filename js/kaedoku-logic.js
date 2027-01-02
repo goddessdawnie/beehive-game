@@ -1,5 +1,5 @@
 // Logical deduction engine shared by hints and offline difficulty grading.
-import {solve,conflicts,isSolved} from './kaedoku.js?v=20270102-hexhunt';
+import {solve,conflicts,isSolved} from './kaedoku.js?v=20270102-wumpus2';
 export const territoryNames=['Pink','Gold','Green','Blue','Lavender','Rose','Teal','Tan','Olive','Orange','Slate blue'];
 const label=i=>territoryNames[i];
 const range=n=>Array.from({length:n},(_,i)=>i);
