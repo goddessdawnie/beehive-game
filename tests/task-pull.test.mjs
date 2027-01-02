@@ -81,3 +81,49 @@ test('client merges only authoritative menu version/options and preserves game s
  assert.deepEqual(result,{...initial,menu_version:1,task_offers:[{slot:1,title:'New',difficulty:'tiny',detail:'Dragon says so.'}]});
  assert.equal(await enrichTaskMenu(initial,'nonogram','p',async()=>{throw Error('offline');}),initial);
 });
+
+test('timed recurring tasks enter all Beemium menus only after their exact due instant',async()=>{
+ const db=new PGlite(),owner=randomUUID(),other=randomUUID();
+ const q=async(sql,args=[])=>(await db.query(sql,args)).rows;
+ try{
+  await initializeFixture(db,owner,other);
+  await q("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
+  await db.exec('begin'); // Fixed now() makes even the exact deadline reproducible.
+  const rows=await q(`insert into tasks(owner_id,title,difficulty,reward_coins,task_category,due_at,recurrence_rule,recurrence_series_id)
+   values ($1,'Feed Minnie - later','tiny',2,'pet care',now()+interval '1 millisecond','daily',gen_random_uuid()),
+    ($1,'Feed Minnie - due now','tiny',2,'pet care',now(),'daily',gen_random_uuid()),
+    ($1,'Feed Minnie - overdue','tiny',2,'pet care',now()-interval '1 second','daily',gen_random_uuid()),
+    ($1,'One-off chore today','tiny',2,'cleaning',now()+interval '1 millisecond',null,null),
+    ($1,'Untimed chore','tiny',2,'cleaning',null,null,null)
+   returning id,title`,[owner]);
+  const due=rows.find(x=>x.title==='Feed Minnie - overdue');
+  const future=rows.find(x=>x.title==='Feed Minnie - later');
+  // Even a same-title reusable template cannot bypass the open-task deadline.
+  await q("insert into activity_catalog(owner_id,title,category,suggested_difficulty) values($1,$2,'pet care','tiny')",[owner,future.title]);
+  const expected=['Feed Minnie - overdue','One-off chore today','Untimed chore'];
+  for(const mode of ['existing','generated'])
+   assert.deepEqual((await q("select title from bee.task_pull_candidates($1,'Anywhere','boost',$2) order by title",[owner,mode])).map(x=>x.title),expected);
+  assert.deepEqual((await q("select title from bee.task_pull_candidates($1,'Anywhere','quote','generated') order by title",[owner])).map(x=>x.title),['Untimed chore']);
+  const offered=(await q("select bee.play_task_reserve($1,'test-game','new','Anywhere',3) v",[owner]))[0].v;
+  assert.deepEqual(offered.map(x=>x.title).sort(),expected);
+  // A stale pending offer must also be rejected before its due time.
+  await q("insert into bee.play_task_batches(owner_id,game_key,instance_id,location_pref,offer_limit) values($1,'test-game','old','Anywhere',1)",[owner]);
+  await q("insert into bee.play_task_offers(owner_id,game_key,instance_id,slot,source,source_id,title,difficulty) values($1,'test-game','old',1,'task',$2,$3,'tiny')",[owner,future.id,future.title]);
+  await db.exec('savepoint stale_offer');
+  await assert.rejects(q("select bee.play_task_redeem($1,'test-game','old',1)",[owner]),/no longer available/);
+  await db.exec('rollback to stale_offer');
+  assert.equal((await q('select status from tasks where id=$1',[future.id]))[0].status,'open');
+  assert.equal((await q('select count(*)::int n from reward_ledger where task_id=$1',[future.id]))[0].n,0);
+  assert.equal((await q("select bee.play_task_redeem($1,'test-game','new',$2) v",[owner,offered.find(x=>x.title===due.title).slot]))[0].v,due.id);
+  assert.equal((await q('select count(*)::int n from reward_ledger where task_id=$1',[due.id]))[0].n,1);
+  await db.exec('rollback');
+ }finally{await db.close();}
+});
+
+test('novel task pulls cannot suggest an unscheduled pet meal',async()=>{
+ const {isNovelPetMeal}=await import('../supabase/functions/_shared/task-pull.js');
+ for(const title of ['Feed Minnie','Give Minnie her dinner','Serve the cat wet food','Fill Minnie kibble bowl','Top up cat food','Give Minnie her midday meal','Prepare the cat’s lunch'])
+  assert.equal(isNovelPetMeal({title}),true,title);
+ for(const title of ['Clean Minnie’s kibble bowl','Sort cat food cans','Wash the feeding mat','Refill the water bowl','Feed the sourdough starter'])
+  assert.equal(isNovelPetMeal({title}),false,title);
+});
