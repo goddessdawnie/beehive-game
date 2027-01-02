@@ -76,6 +76,19 @@ try{
  assert.deepEqual(await generatedClaim(owner),{coins:2,awarded:true});
  assert.deepEqual(await generatedClaim(owner),{coins:2,awarded:false});
  assert.deepEqual(await generatedClaim(other),{coins:2,awarded:true});
+ // 11×11 uses single-character IDs including 'a', without changing rewards.
+ const {createPuzzleSearch,validateGenerated}=await import('../js/kaedoku-generate.js');
+ const {solve,decodeLayout}=await import('../js/kaedoku.js');
+ const largeSearch=createPuzzleSearch(11,'hard',20261226+2*32197);let large;
+ for(let i=0;i<300&&!large;i++)large=largeSearch.step();
+ assert.ok(large);
+ const validated=validateGenerated(11,large.layout,solve(11,decodeLayout(large.layout))[0]);
+ assert.ok(validated);assert.match(validated.id,/^g1:11:[0-9a]{121}$/);assert.ok(validated.id.includes('a'));
+ const claimLarge=who=>a.query('select public.claim_generated_kaedoku($1,$2,$3::int[],2) receipt',[who,validated.id,validated.solution]).then(r=>r.rows[0].receipt);
+ assert.deepEqual(await claimLarge(owner),{coins:2,awarded:true});
+ assert.deepEqual(await claimLarge(owner),{coins:2,awarded:false});
+ assert.deepEqual(await claimLarge(other),{coins:2,awarded:true});
+
  await a.query('rollback');
  console.log('PASS generated reward registration and owner-scoped replay protection');
  // One owner-scoped assistance receipt serializes paid and task retries.

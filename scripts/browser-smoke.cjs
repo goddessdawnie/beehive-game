@@ -1267,6 +1267,29 @@ assert.ok(['Difficulty: Moderate','Difficulty: Easy'].includes(await page.locato
 await page.locator('#kaedoku-mode').click();assert.equal(await page.locator('#kaedoku-mode').getAttribute('aria-pressed'),'false');
 
 
+// Real 11×11 worker generation, actual palette and touch interactions through reload.
+await page.locator('#kaedoku-size').selectOption('11');
+await page.evaluate(()=>{window.originalKaeRandom=Math.random;let i=0;Math.random=()=>i++===0?.4:(20261226+2*32197)/4294967296;});
+await page.locator('#kaedoku-new').click();await page.locator('#kaedoku-grid [data-cell="120"]').waitFor({timeout:15000});
+await page.locator('#kaedoku-new:enabled').waitFor({timeout:15000});
+await page.evaluate(()=>{Math.random=window.originalKaeRandom;});
+assert.equal(await page.locator('#kaedoku-difficulty').innerText(),'Difficulty: Hard');
+assert.equal(await page.locator('#kaedoku-grid .kaedoku-cell').count(),121);
+await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
+const colors11=await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>[...new Set(nodes.map(n=>getComputedStyle(n).backgroundColor))]);
+assert.equal(colors11.length,11);assert.ok(!colors11.includes('rgba(0, 0, 0, 0)'));
+assert.ok(await page.locator('#kaedoku-grid').evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+const last=kCell(120);await last.click();assert.equal(await last.getAttribute('data-mark'),'1');
+await page.reload();await page.locator('#game:not(.hidden)').waitFor();await page.locator('#tab-play').click();await page.locator('#open-kaedoku').click();
+assert.equal(await page.locator('#kaedoku-size').inputValue(),'11');assert.equal(await last.getAttribute('data-mark'),'1');
+assert.deepEqual(await page.locator('#kaedoku-grid .kaedoku-cell').evaluateAll(nodes=>[...new Set(nodes.map(n=>getComputedStyle(n).backgroundColor))]),colors11);
+await page.locator('#kaedoku-undo').click();assert.equal(await last.getAttribute('data-mark'),'0');
+const sol11=await page.evaluate(async()=>{const {solve}=await import('./js/kaedoku.js');return solve(11,[...document.querySelectorAll('#kaedoku-grid .kaedoku-cell')].map(n=>Number(n.dataset.region)))[0];});
+for(const i of sol11){await kCell(i).click();await kCell(i).click();}
+await page.waitForFunction(()=>document.querySelector('#kaedoku-reward').textContent.includes('2 🪙'));
+assert.match(await page.locator('#kaedoku-progress').innerText(),/All dragons settled/);
+await page.locator('#kaedoku-size').selectOption('9');
+assert.equal(await page.locator('#kaedoku-size').inputValue(),'9');
 await page.locator('#back-kaedoku').click();
 // Gem Vault is a first-class Play game, with actual paired tap movement.
 await page.locator('#open-gem-vault').click();

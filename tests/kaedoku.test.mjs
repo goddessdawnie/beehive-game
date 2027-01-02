@@ -5,7 +5,7 @@ import {solve,generate,conflicts,isSolved,toggleCell,sizes} from '../js/kaedoku.
 import {puzzleBank,puzzleGrades} from '../js/kaedoku-puzzles.js';
 import {gradePuzzle,hintFor,choosePuzzle,rewardCoins} from '../js/kaedoku-logic.js';
 test('every original territory board is connected, has exactly one solution and no duplicated layouts',()=>{
- for(const n of sizes){
+ for(const n of Object.keys(puzzleBank).map(Number)){
   assert.ok(puzzleBank[n].length>=16);
   assert.equal(new Set(puzzleBank[n]).size,puzzleBank[n].length);
   for(const layout of puzzleBank[n]){
@@ -46,7 +46,7 @@ test('reject all four conflict types and allow toggling exclusion or dragon',()=
 });
 
 test('every puzzle grade is reproducible and all sizes include all four tiers',()=>{
- for(const n of sizes){
+ for(const n of Object.keys(puzzleBank).map(Number)){
   assert.equal(puzzleGrades[n].length,puzzleBank[n].length);
   for(let i=0;i<puzzleBank[n].length;i++)assert.equal(gradePuzzle(n,[...puzzleBank[n][i]].map(Number)).tier,puzzleGrades[n][i]);
   for(const tier of ['easy','medium','hard','fiendish'])assert.ok(puzzleGrades[n].includes(tier));
@@ -54,7 +54,7 @@ test('every puzzle grade is reproducible and all sizes include all four tiers',(
 });
 test('the whole size-specific deck is exhausted before any repeat, preserving the intended mix',()=>{
  const tiers=['easy','medium','hard','fiendish'];
- for(const n of sizes){
+ for(const n of Object.keys(puzzleBank).map(Number)){
   const grades=puzzleGrades[n],target=n===9?320:160;
   assert.equal(grades.length,target);
   assert.deepEqual(tiers.map(t=>grades.filter(g=>g===t).length),[.4,.35,.2,.05].map(w=>target*w));
@@ -78,7 +78,7 @@ test('the whole size-specific deck is exhausted before any repeat, preserving th
 });
 test('new layouts differ from earlier boards even after color relabeling, rotation or reflection',()=>{
  const originals={5:77,7:77,9:82},minDistance={5:4,7:7,9:12};
- for(const n of sizes){
+ for(const n of Object.keys(puzzleBank).map(Number)){
   const cells=Array.from({length:n*n},(_,i)=>i);
   const edges=cells.flatMap(i=>[i%n<n-1?[i,i+1]:null,i+n<n*n?[i,i+n]:null].filter(Boolean));
   const transforms=Array.from({length:8},(_,k)=>cells.map(i=>{
@@ -111,6 +111,6 @@ test('the server achievement catalog exactly matches all rewarded puzzle IDs and
  const migrations=readdirSync(dir).filter(x=>/_kaedoku_(achievements|deck_expansion)\.sql$/.test(x));
  const text=migrations.map(m=>readFileSync(new URL(m,dir),'utf8')).join('\n');
  const rows=[...text.matchAll(/\('([0-9]+:[0-9]+)',ARRAY\[([0-9,]+)\],([25])\)/g)].map(m=>[m[1],m[2].split(',').map(Number),Number(m[3])]);
- const expected=sizes.flatMap(n=>puzzleBank[n].flatMap((layout,i)=>rewardCoins(puzzleGrades[n][i])?[[n+':'+i,solve(n,[...layout].map(Number))[0],rewardCoins(puzzleGrades[n][i])]]:[]));
+ const expected=Object.keys(puzzleBank).map(Number).flatMap(n=>puzzleBank[n].flatMap((layout,i)=>rewardCoins(puzzleGrades[n][i])?[[n+':'+i,solve(n,[...layout].map(Number))[0],rewardCoins(puzzleGrades[n][i])]]:[]));
  assert.deepEqual(rows.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})),expected.sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})));
 });

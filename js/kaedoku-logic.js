@@ -1,6 +1,6 @@
 // Logical deduction engine shared by hints and offline difficulty grading.
-import {solve,conflicts,isSolved} from './kaedoku.js';
-export const territoryNames=['Pink','Gold','Green','Blue','Lavender','Rose','Teal','Tan','Olive'];
+import {solve,conflicts,isSolved} from './kaedoku.js?v=20270102-kaedoku11';
+export const territoryNames=['Pink','Gold','Green','Blue','Lavender','Rose','Teal','Tan','Olive','Orange','Slate blue'];
 const label=i=>territoryNames[i];
 const range=n=>Array.from({length:n},(_,i)=>i);
 const spot=(i,n)=>'row '+(Math.floor(i/n)+1)+', column '+(i%n+1);
@@ -65,14 +65,20 @@ function logicalStep(g,marks,limit=3){
   if(a===b)continue;
   const src=groups[a].filter(x=>options.has(x)), dest=groups[b];
   const masks=src.map(x=>options.get(x).reduce((m,i)=>m|(1<<ids[b][i]),0));
+  const total=1<<src.length,counts=new Uint8Array(total),unions=new Uint32Array(total);
+  const byCount=Array.from({length:src.length+1},()=>[]);
+  for(let mask=1;mask<total;mask++){
+   const low=mask&-mask,rest=mask^low;
+   counts[mask]=counts[rest]+1;unions[mask]=unions[rest]|masks[31-Math.clz32(low)];
+   byCount[counts[mask]].push(mask);
+  }
   for(let k=2;k<=Math.min(src.length-1,n-1);k++){
-   for(let mask=1;mask<(1<<src.length);mask++){
-    let count=0,union=0;const selected=[];
-    for(let j=0;j<src.length;j++)if(mask&(1<<j)){count++;union|=masks[j];selected.push(src[j]);}
-    if(count!==k)continue;
-    let countDest=0;for(let j=0;j<n;j++)if(union&(1<<j))countDest++;
+   for(const mask of byCount[k]){
+    const union=unions[mask];
+    let countDest=0;for(let bits=union;bits;bits&=bits-1)countDest++;
     if(countDest<k)return {contradiction:true};
     if(countDest!==k)continue;
+    const selected=src.filter((_,j)=>mask&(1<<j));
     const from=new Set(selected.map(x=>x.id));
     const remove=cells.filter(i=>open(i)&&(union&(1<<ids[b][i]))&&!from.has(ids[a][i]));
     if(!remove.length)continue;

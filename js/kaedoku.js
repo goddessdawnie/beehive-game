@@ -1,5 +1,8 @@
 // Kaedoku: original territory puzzle, with no network calls.
-export const sizes = Object.freeze([5, 7, 9]);
+export const sizes = Object.freeze([5, 7, 9, 11]);
+// Single-character territory IDs preserve every legacy layout and reward key.
+export const encodeLayout = regions => Array.from(regions, r => r.toString(36)).join('');
+export const decodeLayout = layout => Array.from(layout, c => /^[0-9a]$/.test(c) ? parseInt(c,36) : NaN);
 export function rngFromSeed(seed) {
   let a = seed >>> 0;
   return () => {
