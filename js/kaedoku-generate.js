@@ -1,8 +1,8 @@
-import {rngFromSeed,solve,sizes,encodeLayout,decodeLayout} from './kaedoku.js?v=20270102-kaedoku11';
+import {rngFromSeed,solve,sizes,encodeLayout,decodeLayout} from './kaedoku.js?v=20270102-hexhunt';
 import {puzzleBank,puzzleGrades} from './kaedoku-puzzles.js';
-import {gradePuzzle,challengeProfile} from './kaedoku-logic.js?v=20270102-kaedoku11';
+import {gradePuzzle,challengeProfile} from './kaedoku-logic.js?v=20270102-hexhunt';
 import {deepSeeds} from './kaedoku-deep-seeds.js';
-import {largeSeeds} from './kaedoku-large-seeds.js?v=20270102-kaedoku11';
+import {largeSeeds} from './kaedoku-large-seeds.js?v=20270102-hexhunt';
 const tiers=['easy','medium','hard','fiendish','nefarious','diabolical'];
 // Sizes 5 and 7 retain their original distribution; 9 and 11 split the
 // 35% Fiendish allocation into three independently calibrated levels.

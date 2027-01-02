@@ -1,5 +1,5 @@
 // Executable games are installed in source, never loaded from database-provided URLs.
-const sourceGames=['three', 'wordle', 'sudoku', 'wumpus', '2048', 'kaedoku', 'gem-vault', 'cryptogram', 'nonogram', 'pixel-paint', 'acrostic'];
+const sourceGames=['three', 'wordle', 'sudoku', 'wumpus', '2048', 'kaedoku', 'gem-vault', 'cryptogram', 'nonogram', 'pixel-paint', 'acrostic', 'hex-wumpus'];
 // A still-cached older HTML shell may load a fresh registry. Only intersect
 // the source-defined executable choices with the actual shell markup.
 export const installedGames=Object.freeze(sourceGames.filter(key=>typeof document==='undefined'||
