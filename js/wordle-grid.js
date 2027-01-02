@@ -8,7 +8,7 @@ function color(r, g, b) {
   return '';
 }
 
-export function findWordleGrid({data, width, height}) {
+export function findWordleGrid({data, width, height}, {helper=false}={}) {
   if (width < 160 || height < 140) return null;
   const at = (x,y) => {
     const i = (y * width + x) * 4;
@@ -49,8 +49,9 @@ export function findWordleGrid({data, width, height}) {
     }
   }
   const winners=bands.filter(b=>b.colors==='GGGGG');
-  if (!winners.length) return null;
-  const win=winners.at(-1), grid=[win];
+  if (!winners.length && !helper) return null;
+  function chain(win) {
+  const grid=[win];
   for (let i=bands.indexOf(win)-1; i>=0 && grid.length<6; i--) {
     const above=grid[0], next=bands[i];
     if (Math.abs(above.left-next.left)>win.w*.12 || Math.abs(above.right-next.right)>win.w*.12) continue;
@@ -58,6 +59,11 @@ export function findWordleGrid({data, width, height}) {
     if (pitch<win.w*.85 || pitch>win.w*1.3 || next.colors==='GGGGG') break;
     grid.unshift(next);
   }
+  return grid;
+  }
+  const grid=helper ? bands.map(chain).sort((a,b)=>b.length-a.length||a[0].top-b[0].top)[0] : chain(winners.at(-1));
+  if (!grid?.length) return null;
+  const win=grid.at(-1);
   const x=Math.max(0,Math.floor(win.left-win.w*.035));
   const y=Math.max(0,Math.floor(grid[0].top-win.w*.035));
   const right=Math.min(width,Math.ceil(win.right+win.w*.035));
@@ -65,7 +71,8 @@ export function findWordleGrid({data, width, height}) {
   return {x,y,width:right-x,height:bottom-y,colors:grid.map(b=>b.colors)};
 }
 
-export async function prepareWordleImage(file) {
+export async function prepareWordleImage(file, {helper=false}={}) {
+  const fallback = () => helper ? {body:file,headers:{'x-wordle-mode':'helper'}} : {body:file};
   let bitmap;
   try {
     bitmap=await createImageBitmap(file);
@@ -74,20 +81,20 @@ export async function prepareWordleImage(file) {
     canvas.width=Math.round(bitmap.width*scale);
     canvas.height=Math.round(bitmap.height*scale);
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
-    if (!ctx) return {body:file};
+    if (!ctx) return fallback();
     ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-    const grid=findWordleGrid(ctx.getImageData(0,0,canvas.width,canvas.height));
-    if (!grid) return {body:file};
+    const grid=findWordleGrid(ctx.getImageData(0,0,canvas.width,canvas.height),{helper});
+    if (!grid) return fallback();
     const cropped=document.createElement('canvas');
     cropped.width=grid.width;
     cropped.height=grid.height;
     const out=cropped.getContext('2d');
-    if (!out) return {body:file};
+    if (!out) return fallback();
     out.drawImage(canvas,grid.x,grid.y,grid.width,grid.height,0,0,grid.width,grid.height);
     const body=await new Promise(resolve=>cropped.toBlob(resolve,'image/png'));
-    return body ? {body,headers:{'x-wordle-grid':grid.colors.join(',')}} : {body:file};
+    return body ? {body,headers:{'x-wordle-grid':grid.colors.join(','),...(helper?{'x-wordle-mode':'helper'}:{})}} : fallback();
   } catch {
-    return {body:file};
+    return fallback();
   } finally {
     bitmap?.close();
   }
