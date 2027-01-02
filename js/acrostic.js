@@ -1,6 +1,6 @@
 // Acrostic v1 shares the established cipher alphabet, seeded random generator and
 // quote proof; displayed numbers are the 1-based positions of cipher letters.
-import {ALPHABET,normalized,rng,substitution,encode,decode,validMessage,validSeed} from './cryptogram.js';
+import {ALPHABET,normalized,rng,substitution,encode,decode,validMessage,validSeed} from './cryptogram.js?v=20270102-beemium1';
 import {CLUE_POOL} from './acrostic-clues.js?v=20261231-acrostic2';
 export const GRADES=Object.freeze(['Gentle','Classic','Tricky','Fiendish']);
 const letters=s=>[...new Set(normalized(s).match(/[A-Z]/g)||[])];

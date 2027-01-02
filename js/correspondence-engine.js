@@ -1,7 +1,7 @@
 // Shared owner-local correspondence source for any quote-based game.
 // The established server issues, verifies and settles the same receipts;
 // game adapters prove their board is solved before requesting a claim.
-import {LABELS,DRAW_WEIGHTS,rng,drawKindFor,shuffledDraws,seedForKind,repeatedPhrase,stockFormula,recentPromptLines,localMessage,validMessage,fingerprint} from './cryptogram.js';
+import {LABELS,DRAW_WEIGHTS,rng,drawKindFor,shuffledDraws,seedForKind,repeatedPhrase,stockFormula,recentPromptLines,localMessage,validMessage,fingerprint} from './cryptogram.js?v=20270102-beemium1';
 
 const prefix=owner=>'beehive.cryptogram.v1.'+owner;
 const oldAcro=owner=>'beehive.acrostic.v1.'+owner;
@@ -45,8 +45,8 @@ export function drawCorrespondence({owner,request,readPolicy,seed,uuid,stillCurr
   const avoidPhrase=line=>repeatedPhrase(line,phrases.filter(x=>x.category!=='task').map(x=>x.line));
   let bag=safeGet(key+'.draws',storage);
   if(!Array.isArray(bag)||!bag.length||bag.length>100||bag.some(k=>!Object.hasOwn(DRAW_WEIGHTS,k))){
-   let policy;
-   try{policy=await readPolicy?.(owner);}catch{}
+   let policy,timer;
+   try{if(readPolicy)policy=await Promise.race([readPolicy(owner),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2000);})]);}catch{}finally{clearTimeout(timer);}
    if(!stillCurrent())return null;
    bag=shuffledDraws(seed(),policy?.quote_quest_percent);
   }
