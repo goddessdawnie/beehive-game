@@ -28,7 +28,7 @@ const user={id:'2ba0f2a9-8af0-41a1-9bc6-b7448bd0bc9b'};window.authUser=user;
 window.catalogRows=JSON.parse(localStorage.getItem('mock-catalog')||'null')||window.catalogRows.map(a=>({...a,owner_id:user.id,suggested_difficulty:null,rating_tiny:a.id==='both'?3:0,rating_medium:a.id==='both'?1:0,times_done:a.id==='both'?4:0}));
 window.catalogWrites=[];window.taskInserts=[];
 window.wordleSaved=[];window.kaedokuClaims=[];
-window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
+window.supabase={createClient:()=>({functions:{invoke:async(name,{body,headers})=>{
   if(name==='cryptogram'){
    const {localMessage,drawKindFor,taskMessage,proof,normalized}=await import(location.origin+'/js/cryptogram.js');
    const cache=JSON.parse(localStorage.getItem('mock-cryptogram')||'{"claims":{},"issues":{},"actions":{}}');
@@ -68,6 +68,10 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
   }
   if(name==='picture-grid-refill'){window.pictureRefillCalls.push(body);return {data:{started:true},error:null};}
   if(name==='kaedoku-achievement'){const {validateGenerated}=await import(location.origin+'/js/kaedoku-generate.js');const r=validateGenerated(body.n,body.layout,body.solution);if(!r)return {data:null,error:{message:'Invalid generated solution'}};const awarded=!window.kaedokuClaims.includes(r.id);window.kaedokuClaims.push(r.id);return {data:{coins:r.tier==='fiendish'?5:2,awarded},error:null};}
+  if(name==='wordle-screenshot'&&headers?.['x-wordle-mode']==='helper'){
+   if(window.wordleHelperError)return {data:null,error:{message:'Unreadable board'}};
+   return {data:{rows:[{word:'STARE',colors:'BYBYY'}]},error:null};
+  }
   window.wordleUpload={name,type:body.type,size:body.size};
   if(window.wordleForceError)return {data:null,error:{context:{json:async()=>({error:'Mock unreadable board'})}}};
   return {data:{answer:'QUIET',guesses:6,commentary:'ARISE ruled out four letters.\\n\\nQUIET fit the final pattern and finished in 6/6.'},error:null};
@@ -80,8 +84,8 @@ window.supabase={createClient:()=>({functions:{invoke:async(name,{body})=>{
  }
  if(name==='nonogram'&&['task','buy','reroll'].includes(args.p_action)||name==='gem_vault'&&['task1','task2','buy','buy2','reroll'].includes(args.p_action))
   window.exchangeMutations.push({game:name,action:args.p_action,slot:args.p_offer_slot??null});
- if(name==='kaedoku_assistance'){
- const key='mock-kaedoku-assist-'+window.authUser?.id+'-'+args.p_instance;
+ if(name==='kaedoku_assistance'||name==='wordle_helper_exchange'){
+ const key=(name==='kaedoku_assistance'?'mock-kaedoku-assist-':'mock-wordle-help-')+window.authUser?.id+'-'+args.p_instance;
  let st=JSON.parse(localStorage.getItem(key)||'null');
  if(args.p_action==='prepare'&&!st)st={instance:args.p_instance,granted:false,menu_version:0,coin_cost:50,reroll_cost:10,balance:500,
  task_offers:[{slot:1,title:'Clean one counter',difficulty:'tiny'},{slot:2,title:'Fold a towel',difficulty:'tiny'},{slot:3,title:'Wipe a door',difficulty:'medium'}]};
@@ -472,6 +476,42 @@ await page.getByText('Saved CRANE for '+date+'. Already credited for this date.'
 assert.equal(await page.evaluate(()=>window.ledgerRows.filter(r=>r.reason?.startsWith('wordle_completion:')).length),1);
 assert.deepEqual(await page.evaluate(()=>window.wordleSaved.at(-1)),{p_date:date,p_answer:'CRANE'});
 
+// Helper's screenshot upload is distinct from completed save; confirm detected tiles first.
+await page.locator('#wordle-helper summary').click();
+await page.locator('#wordle-helper-screenshot').setInputFiles({
+ name:'in-progress.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10])
+});
+await page.getByText('Check every detected letter and tile, then tap Find words.').waitFor();
+assert.equal(await page.locator('#wordle-helper-guess-0').inputValue(),'STARE');
+assert.equal(await page.locator('.wordle-helper-tile').count(),5);
+assert.equal(await page.locator('#wordle-helper-results').isVisible(),false);
+assert.equal(await page.evaluate(()=>window.rpcCalls.filter(x=>x==='wordle_helper_exchange').length),0);
+await page.locator('#wordle-helper-guess-0').fill('STARE');
+// STARE against THEIR yields BYBYY; underlying dictionary has at least THEIR.
+await page.locator('#wordle-helper-find').click();
+await page.locator('#wordle-helper-task-unlock').waitFor();
+assert.equal(await page.locator('#wordle-helper-results').isVisible(),false);
+await page.locator('#wordle-helper-task-unlock').click();
+await page.locator('#wordle-helper-confirm-buy').click();
+await page.getByText('Unlocked. This exact set of guesses is free to reopen.').waitFor();
+assert.equal(await page.locator('#wordle-helper-results').isVisible(),true);
+assert.equal(await page.locator('#wordle-helper-results').getByText('THEIR',{exact:true}).count(),1);
+const helperCharges=()=>page.evaluate(()=>window.exchangeMutations.filter(x=>x.game==='wordle_helper_exchange').length);
+assert.equal(await helperCharges(),1);
+await page.locator('#wordle-helper-find').click();
+await page.getByText('Unlocked. This exact set of guesses is free to reopen.').waitFor();
+assert.equal(await helperCharges(),1);
+await page.evaluate(()=>{window.wordleHelperError=true;});
+await page.locator('#wordle-helper-screenshot').setInputFiles({
+ name:'unreadable-current.png',mimeType:'image/png',buffer:Buffer.from([137,80,78,71,13,10,26,10])
+});
+await page.getByText('Could not read the screenshot. Enter or correct guesses below; nothing charged.').waitFor();
+assert.equal(await helperCharges(),1);
+assert.equal(await page.locator('#wordle-helper-results').isVisible(),false);
+assert.ok(await page.locator('#wordle-helper-screenshot').evaluate(input=>input.getBoundingClientRect().right<=input.closest('section').getBoundingClientRect().right));
+// Independent solved answer path and coin count are unchanged.
+assert.equal(await page.evaluate(()=>window.wordleSaved.length),2);
+await page.locator('#wordle-helper summary').click();
 assert.equal(await page.locator('#wordle-claim').count(),0);
 await page.locator('#back-wordle').click();
 assert.equal(await page.locator('#sudoku-claim').count(),0);

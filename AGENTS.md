@@ -15,6 +15,7 @@ This is a small static GitHub Pages application, not a framework project. Keep t
 | Visual styles, theme and estate layering | `css/beehive.css`; asset URLs are relative to `css/` |
 | Shared task pull | supabase/functions/_shared/task-pull.js owns current context, common guards and generation (quote, Three Things, mixed); private bee.task_pull_candidates and bee.task_pull_slots own live candidate policy and mode probabilities; task-pull Edge augments only versioned reserved menus. See [task pull](docs/task-pull.md). |
 | Play game registry | `js/game-registry.js` |
+| Wordle | `js/wordle-ui.js` completed screenshot/reward; `js/wordle-helper-ui.js` separate in-progress screenshot and Beemium lookup, `js/wordle-helper.js` deterministic grading/filter; `supabase/functions/wordle-screenshot/` shared transcription. See [Wordle helper](docs/wordle-helper.md). |
 | Shared quote games | `js/correspondence-engine.js` owns weighted draw deck, recent-message history, shared quest controls and receipt requests; game adapters own cipher/board proof and progress |
 | Scene images and generated catalog | `assets/`, `scripts/build-scene-catalog.mjs` |
 | PWA, offline cache, install | `sw.js`, `manifest.webmanifest`, `icons/` |

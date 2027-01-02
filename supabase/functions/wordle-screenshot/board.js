@@ -1,20 +1,8 @@
 import {reviewSolvedBoard} from './review.js';
 
 // Recompute Wordle feedback, including duplicate letters, before offering to save.
-export function grade(guess, answer) {
-  const colors = Array(5).fill('B');
-  const remaining = new Map();
-  for (let i = 0; i < 5; i++) {
-    if (guess[i] === answer[i]) colors[i] = 'G';
-    else remaining.set(answer[i], (remaining.get(answer[i]) ?? 0) + 1);
-  }
-  for (let i = 0; i < 5; i++) {
-    if (colors[i] === 'G' || !remaining.get(guess[i])) continue;
-    colors[i] = 'Y';
-    remaining.set(guess[i], remaining.get(guess[i]) - 1);
-  }
-  return colors.join('');
-}
+import {grade} from '../../../js/wordle-grade.js';
+export {grade};
 
 function selectCommentary(value, fallback, rows) {
   if (typeof value !== 'string') return fallback;
@@ -58,4 +46,14 @@ function normalizeWord(value) {
   if (typeof value !== 'string') return '';
   const word = value.trim().toUpperCase();
   return /^[A-Z]{5}$/.test(word) ? word : '';
+}
+
+// Helper transcription is only evidence for an editable preview, never a save or answer.
+export function readHelperBoard(result, colors = null) {
+  const rows = colors ? (Array.isArray(result?.words) && result.words.length === colors.length ? colors.map((c,i)=>({word:result.words[i],colors:c})) : null) : result?.rows;
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 6) return null;
+  if (colors && !colors.every(c=>/^[BGY]{5}$/.test(c))) return null;
+  const normalized = rows.map(row=>({word:normalizeWord(row?.word),colors:typeof row?.colors==='string'&&/^[BGY]{5}$/.test(row.colors)?row.colors:''}));
+  if (normalized.every(r=>!r.word && !r.colors)) return null;
+  return {rows:normalized};
 }

@@ -91,6 +91,16 @@ try{
  const again=await waiting;assert.ok(again.granted);assert.equal(again.charged,false);await b.query('commit');
  assert.equal((await observer.query("select count(*)::int n from public.reward_ledger where owner_id=$1 and coins_delta=-50",[helpOwner])).rows[0].n,1);
  console.log('PASS Kaedoku assistance receipt race, one debit');
+ // The same owner lock serializes the separate Wordle helper receipt.
+ const wordHelpId='lookup:'+'c'.repeat(64);
+ const wordHelp=async(c,action,cost=null)=>(await c.query("select public.wordle_helper_exchange($1,$2,'Anywhere',null,$3,null,null) v",[action,wordHelpId,cost])).rows[0].v;
+ await helpBegin(a);assert.equal((await wordHelp(a,'prepare')).granted,false);await a.query('commit');
+ await helpBegin(a);await helpBegin(b);assert.ok((await wordHelp(a,'buy',50)).charged);
+ const wordWait=wordHelp(b,'buy',50);await blocked(observer,b,a);await a.query('commit');
+ const wordAgain=await wordWait;assert.ok(wordAgain.granted);assert.equal(wordAgain.charged,false);await b.query('commit');
+ assert.equal((await observer.query("select count(*)::int n from reward_ledger where owner_id=$1 and reason=$2 and coins_delta=-50",[helpOwner,'wordle_helper:'+wordHelpId])).rows[0].n,1);
+ console.log('PASS Wordle helper receipt race, one debit');
+
  // Exercise a non-default price and menu size with the real authenticated
  // endpoint, then roll back all changes in the disposable database.
  await a.query('begin');

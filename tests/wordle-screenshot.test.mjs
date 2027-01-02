@@ -97,3 +97,18 @@ test('verified postgames show Kae’s prose in either screenshot path without ch
   const partial=readCroppedBoard({words:['STOIC','CLEAR','CRANE'],last_word:'SLATE',commentary},rows.map(r=>r.colors));
   assert.notEqual(partial.commentary,commentary);
 });
+
+import {readHelperBoard} from '../supabase/functions/wordle-screenshot/board.js';
+test('in-progress crop keeps aligned completed rows, including dark and high contrast grids',()=>{
+ const patterns=['BBGBY','YYGBB','GGGBG'];
+ const dark=screenshot(patterns);
+ assert.equal(findWordleGrid(dark),null);
+ assert.deepEqual(findWordleGrid(dark,{helper:true}).colors,patterns);
+ const highContrast={B:[120,124,126],G:[249,128,42],Y:[133,192,249]};
+ assert.deepEqual(findWordleGrid(screenshot(patterns,{palette:highContrast}),{helper:true}).colors,patterns);
+ assert.deepEqual(readHelperBoard({words:['STARE',null,'GHOST']},patterns),{rows:[
+  {word:'STARE',colors:'BBGBY'},{word:'',colors:'YYGBB'},{word:'GHOST',colors:'GGGBG'}]});
+ assert.equal(readHelperBoard({words:['STARE']},patterns),null);
+ assert.equal(readHelperBoard({rows:[{word:'',colors:'?????'}]}),null);
+ assert.deepEqual(readHelperBoard({rows:[{word:'STARE',colors:'GBXYB'}]}),{rows:[{word:'STARE',colors:''}]});
+});

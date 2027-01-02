@@ -1,4 +1,4 @@
-import {prepareWordleImage} from './wordle-grid.js';
+import {prepareWordleImage} from './wordle-grid.js?v=20270102-wordle1';
 
 export function connectWordleScreenshot({db, el, easternDate, loadWordle, refreshRewards=()=>{}}) {
   const fileInput = el('wordle-screenshot');
