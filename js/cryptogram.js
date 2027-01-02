@@ -115,8 +115,16 @@ export function repeatedPhrase(line,previous=[]){
  });
 }
 export const DRAW_WEIGHTS=Object.freeze({quote:11,original:11,humor:19,inspiration:16,dragon:16,personal:15,task:12});
-export function shuffledDraws(seed){
- const random=rng(seed),bag=Object.entries(DRAW_WEIGHTS).flatMap(([kind,n])=>Array(n).fill(kind));
+export function shuffledDraws(seed,questPercent=DRAW_WEIGHTS.task){
+ // Preserve relative proportions of non-quest categories, rounding by
+ // largest remainder so every deck still has exactly 100 cards.
+ const q=Number.isInteger(questPercent)&&questPercent>=0&&questPercent<=100?questPercent:DRAW_WEIGHTS.task;
+ const rows=Object.entries(DRAW_WEIGHTS).filter(([k])=>k!=='task').map(([k,n])=>({k,exact:n*(100-q)/88}));
+ let remainder=100-q-rows.reduce((sum,x)=>sum+Math.floor(x.exact),0);
+ const ranked=[...rows].sort((a,b)=>(b.exact%1)-(a.exact%1));
+ const plus=new Set(ranked.slice(0,remainder).map(x=>x.k));
+ const weights={...Object.fromEntries(rows.map(x=>[x.k,Math.floor(x.exact)+Number(plus.has(x.k))])),task:q};
+ const random=rng(seed),bag=Object.entries(weights).flatMap(([kind,n])=>Array(n).fill(kind));
  for(let i=bag.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]];}
  return bag;
 }

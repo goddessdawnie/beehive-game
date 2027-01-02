@@ -1,7 +1,7 @@
 // Shared owner-local correspondence source for any quote-based game.
 // The established server issues, verifies and settles the same receipts;
 // game adapters prove their board is solved before requesting a claim.
-import {LABELS,DRAW_WEIGHTS,rng,drawKindFor,shuffledDraws,seedForKind,repeatedPhrase,stockFormula,recentPromptLines,localMessage,validMessage,fingerprint} from './cryptogram.js';
+import {LABELS,DRAW_WEIGHTS,rng,drawKindFor,shuffledDraws,seedForKind,repeatedPhrase,stockFormula,recentPromptLines,localMessage,validMessage,fingerprint} from './cryptogram.js?v=20270102-beemium1';
 
 const prefix=owner=>'beehive.cryptogram.v1.'+owner;
 const oldAcro=owner=>'beehive.acrostic.v1.'+owner;
@@ -37,14 +37,19 @@ async function serialized(owner,fn){
  queues.set(owner,current);
  try{return await current;}finally{if(queues.get(owner)===current)queues.delete(owner);}
 }
-export function drawCorrespondence({owner,request,seed,uuid,stillCurrent=()=>true,storage=globalThis.localStorage,timeoutMs=14000}){
+export function drawCorrespondence({owner,request,readPolicy,seed,uuid,stillCurrent=()=>true,storage=globalThis.localStorage,timeoutMs=14000}){
  if(!owner)return Promise.resolve(null);
  return serialized(owner,async()=>{
   if(!stillCurrent())return null;
   const key=prefix(owner),{recent,phrases}=getHistory(owner,storage);
   const avoidPhrase=line=>repeatedPhrase(line,phrases.filter(x=>x.category!=='task').map(x=>x.line));
   let bag=safeGet(key+'.draws',storage);
-  if(!Array.isArray(bag)||!bag.length||bag.length>100||bag.some(k=>!Object.hasOwn(DRAW_WEIGHTS,k)))bag=shuffledDraws(seed());
+  if(!Array.isArray(bag)||!bag.length||bag.length>100||bag.some(k=>!Object.hasOwn(DRAW_WEIGHTS,k))){
+   let policy,timer;
+   try{if(readPolicy)policy=await Promise.race([readPolicy(owner),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),2000);})]);}catch{}finally{clearTimeout(timer);}
+   if(!stillCurrent())return null;
+   bag=shuffledDraws(seed(),policy?.quote_quest_percent);
+  }
   const planned=bag.shift();
   let s=seedForKind(seed(),planned),fresh=drawKindFor(s),content,id=uuid(),dynamic=false;
   if(fresh){
