@@ -3,28 +3,34 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {initializeFixture} from './database-fixture.mjs';
-import {caveCells,neighbors,clue,newHunt,deduction,move,shoot,rescue,rescueInstance,mark,validHunt} from '../js/hex-wumpus.js';
+import {caveCells,neighbors,clue,newHunt,deduction,move,shoot,rescue,rescueInstance,mark,validHunt,hasMinnie,HUNT_TUNING,LANDMARKS} from '../js/hex-wumpus.js';
 
 test('actual six-neighbor hex geometry; no wrap or diagonal square adjacency',()=>{
- assert.equal(caveCells(4).length,61);assert.equal(caveCells(3).length,37);
+ assert.equal(caveCells(7).length,169);assert.equal(caveCells(4).length,61);assert.equal(caveCells(3).length,37);
  assert.deepEqual(neighbors('0,0',4),['1,0','1,-1','0,-1','-1,0','-1,1','0,1']);
  for(const k of caveCells(4))for(const n of neighbors(k,4))assert.ok(neighbors(n,4).includes(k));
  assert.equal(neighbors('4,0',4).length,3);assert.ok(!neighbors('0,0',4).includes('1,1'));
 });
-test('200 deterministic fresh caves have certified observable routes and meaningful exploration',()=>{
- const ids=new Set();
- for(let i=0;i<200;i++){
-  const mode=i%2?'normal':'relaxing',id=randomUUID(),s=newHunt(i,mode,id);
-  assert.deepEqual(s,newHunt(i,mode,id));assert.ok(validHunt(s));
-  const profile=deduction(s,s.at);assert.ok(profile.solvable);assert.ok(profile.explored>=(mode==='normal'?7:3));
-  assert.equal(s.pits.length,mode==='normal'?9:4);assert.equal(s.bats.length,mode==='normal'?4:2);
-  assert.notEqual(s.wumpus,s.at);assert.equal(clue(s,s.at).smell,false);
-  ids.add(JSON.stringify([s.pits,s.bats,s.wumpus]));
- }assert.equal(ids.size,200);
+test('500 deterministic Challenge caves truly random within tuning ranges; Relaxing retains certified routes',()=>{
+ const ids=new Set(),pitCounts=new Set(),batCounts=new Set();let certified=0,minnie=0,rope=0;
+ for(let i=0;i<500;i++){
+  const id=randomUUID(),s=newHunt(i,'normal',id);assert.deepEqual(s,newHunt(i,'normal',id));assert.ok(validHunt(s));
+  assert.equal(s.radius,7);assert.ok(s.pits.length>=HUNT_TUNING.pits[0]&&s.pits.length<=HUNT_TUNING.pits[1]);assert.ok(s.bats.length>=HUNT_TUNING.bats[0]&&s.bats.length<=HUNT_TUNING.bats[1]);
+  const profile=deduction(s,s.at);certified+=profile.solvable;minnie+=!!s.minnie;rope+=!!s.ropeAt;
+  assert.ok(Object.keys(s.landmarks).length>=HUNT_TUNING.landmarks[0]);assert.notEqual(s.wumpus,s.at);
+  pitCounts.add(s.pits.length);batCounts.add(s.bats.length);ids.add(JSON.stringify([s.pits,s.bats,s.wumpus]));
+ }
+ assert.equal(ids.size,500);assert.equal(pitCounts.size,HUNT_TUNING.pits[1]-HUNT_TUNING.pits[0]+1);assert.equal(batCounts.size,HUNT_TUNING.bats[1]-HUNT_TUNING.bats[0]+1);
+ assert.ok(certified>50&&certified<400,'some but far from all are conservatively deducible');
+ assert.ok(minnie>100&&minnie<350);assert.ok(rope>25&&rope<200);
+ for(let i=0;i<100;i++){
+  const s=newHunt(i,'relaxing',randomUUID());assert.ok(validHunt(s));assert.equal(s.radius,3);
+  assert.ok(deduction(s,s.at).solvable);assert.equal(s.pits.length,4);assert.equal(s.bats.length,2);assert.equal(s.ropeAt,undefined);
+ }
 });
 test('genuine losses, bats, finite arrows, win, flagging, no nonadjacent movement',()=>{
  let s=newHunt(123,'normal',randomUUID());
- const custom={...s,pits:['1,0'],bats:['1,-1'],wumpus:'0,-1',visited:{'0,0':{pit:true,bat:true,smell:true}}};
+ const custom={...s,minnie:null,rope:false,ropeAt:null,pits:['1,0'],bats:['1,-1'],wumpus:'0,-1',visited:{'0,0':{pit:true,bat:true,smell:true}}};
  assert.deepEqual(move(custom,'2,0'),custom);assert.deepEqual(shoot(custom,'2,0'),custom);
  const p=move(custom,'1,0');assert.equal(p.status,'lost');assert.equal(p.last,'pit');assert.equal(p.revealed['1,0'],'pit');assert.equal(move(p,'0,1'),p);
  const dead=move(custom,'0,-1');assert.equal(dead.status,'lost');assert.equal(dead.last,'wumpus');
@@ -35,13 +41,30 @@ test('genuine losses, bats, finite arrows, win, flagging, no nonadjacent movemen
 });
 test('rescue preserves the map, relocates Wumpy, invalidates scent, and can only apply once per loss',()=>{
  for(let i=0;i<100;i++){
-  const s=newHunt(i,'normal',randomUUID()),lost=shoot({...s,arrows:1},neighbors(s.at,s.radius)[0]);
+  const s=newHunt(i,'normal',randomUUID()),lost=shoot({...s,arrows:1},neighbors(s.at,s.radius).find(k=>k!==s.wumpus));
   assert.equal(lost.status,'lost');
   const after=rescue(lost);assert.equal(after.status,'playing');assert.ok(validHunt(after));assert.deepEqual(after.pits,s.pits);assert.deepEqual(after.bats,s.bats);
   assert.notEqual(after.at,s.at);assert.notEqual(after.wumpus,s.wumpus);assert.equal(after.visited[s.at].smell,null);
   assert.equal(after.visited[s.at].pit,s.visited[s.at].pit);assert.equal(after.visited[s.at].bat,s.visited[s.at].bat);
-  assert.ok(deduction(after,after.at).solvable);assert.equal(rescue(after),after);assert.match(rescueInstance(lost),/^rescue:[0-9a-f-]+:1$/);
+  assert.deepEqual(after.landmarks,s.landmarks);assert.equal(rescue(after),after);assert.match(rescueInstance(lost),/^rescue:[0-9a-f-]+:1$/);
  }
+});
+test('Minnie can be found, protects from bats, leaves after bounded turns, and may be found again; rope rescues once',()=>{
+ const s=newHunt(84,'normal',randomUUID());
+ const custom={...s,pits:['1,0'],bats:['0,-1'],wumpus:'-2,2',minnie:{at:'1,-1',until:null,next:null},ropeAt:'0,1',rope:false,landmarks:{'1,-1':0},events:[]};
+ const cat=move(custom,'1,-1');assert.ok(hasMinnie(cat));assert.ok(cat.events.includes('minnie-found'));assert.equal(cat.minnie.at,null);
+ const safeBat=move(cat,'0,-1');assert.equal(safeBat.last,'minnie-bats');assert.equal(safeBat.at,'0,-1');assert.equal(safeBat.status,'playing');assert.ok(validHunt(safeBat));
+ const departure=move({...safeBat,minnie:{at:null,until:safeBat.turn+1,next:null}},'0,0');
+ assert.ok(!hasMinnie(departure));assert.ok(departure.events.includes('minnie-leaves'));assert.ok(neighbors('0,0',7).includes(departure.minnie.at));
+ const foundAgain=move(departure,departure.minnie.at);assert.ok(hasMinnie(foundAgain));assert.ok(foundAgain.events.includes('minnie-found'));
+ const picked=move({...custom,minnie:null},'0,1');assert.ok(picked.rope);assert.equal(picked.ropeAt,null);assert.ok(picked.events.includes('rope-found'));
+ const pit=move(picked,'1,0');assert.equal(pit.at,'0,1');assert.equal(pit.last,'rope-save');assert.equal(pit.status,'playing');assert.equal(pit.rope,false);assert.equal(pit.revealed['1,0'],'pit');assert.equal(move(pit,'1,0').status,'lost');
+ assert.equal(LANDMARKS[custom.landmarks['1,-1']].icon,'⛲');
+ assert.equal(cat.landmarks['1,-1'],0);
+});
+test('legacy 61-chamber saves remain valid, with no invented discoveries',()=>{
+ const s=newHunt(9,'relaxing',randomUUID());const old={...s,mode:'normal',radius:4,arrows:3};
+ assert.ok(validHunt(old));assert.equal(old.version,undefined);assert.equal(old.minnie,undefined);assert.equal(old.rope,undefined);
 });
 test('owner-scoped rescue shares configured task menu, reroll, receipt and generated pull; preserves retired link',async()=>{
  const db=new PGlite(),owner=randomUUID(),other=randomUUID(),rid='rescue:'+randomUUID()+':1';

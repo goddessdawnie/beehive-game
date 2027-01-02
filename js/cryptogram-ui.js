@@ -1,5 +1,5 @@
-import {ALPHABET,GRADES,LABELS,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,validSeed} from './cryptogram.js?v=20270102-hexhunt';
-import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270102-hexhunt';
+import {ALPHABET,GRADES,LABELS,validMessage,encode,clues,assign,checkedGuesses,solved,applyHint,validSeed} from './cryptogram.js?v=20270102-wumpus2';
+import {safeGet,safeSet,drawCorrespondence,rememberSavedCorrespondence,canLeaveCorrespondence,claimCorrespondence,mountQuestPanel,renderQuest,chooseQuest} from './correspondence-engine.js?v=20270102-wumpus2';
 const PREFIX='beehive.cryptogram.v1.';
 const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 // Widths are measured from the actual tiles (including punctuation). Compact

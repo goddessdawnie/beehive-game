@@ -1,6 +1,6 @@
-import {paintPicture,paintFrontier,paintInk,paintNeedsContrast,nearestPaintTarget} from './pixel-paint.js?v=20270102-hexhunt';
-import {createPicturePoolRefill} from './picture-grid.js?v=20270102-hexhunt';
-import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-hexhunt';
+import {paintPicture,paintFrontier,paintInk,paintNeedsContrast,nearestPaintTarget} from './pixel-paint.js?v=20270102-wumpus2';
+import {createPicturePoolRefill} from './picture-grid.js?v=20270102-wumpus2';
+import {createPlayTaskExchangeUI,playTaskOffers} from './play-task-exchange.js?v=20270102-wumpus2';
 import {playTaskLocation} from './play-task-location.js';
 
 export function createPixelPaintUI({el,request,requestRefill,taskLocation=()=> 'Florence',storage=localStorage}){

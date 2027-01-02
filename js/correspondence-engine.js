@@ -1,7 +1,7 @@
 // Shared owner-local correspondence source for any quote-based game.
 // The established server issues, verifies and settles the same receipts;
 // game adapters prove their board is solved before requesting a claim.
-import {LABELS,DRAW_WEIGHTS,rng,drawKindFor,shuffledDraws,seedForKind,repeatedPhrase,stockFormula,recentPromptLines,localMessage,validMessage,fingerprint} from './cryptogram.js?v=20270102-hexhunt';
+import {LABELS,DRAW_WEIGHTS,rng,drawKindFor,shuffledDraws,seedForKind,repeatedPhrase,stockFormula,recentPromptLines,localMessage,validMessage,fingerprint} from './cryptogram.js?v=20270102-wumpus2';
 
 const prefix=owner=>'beehive.cryptogram.v1.'+owner;
 const oldAcro=owner=>'beehive.acrostic.v1.'+owner;
